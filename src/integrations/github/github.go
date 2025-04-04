@@ -1,149 +1,942 @@
-package github
+package integrations
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
+	"strings"
 	"time"
 
-	"github.com/yourusername/myproject/core/internal/integrations"
-	"github.com/yourusername/myproject/pkg/utils"
+	"github.com/machinebox/graphql"
 )
 
-const (
-	// DefaultAPIBaseURL is the base URL for the GitHub API
-	DefaultAPIBaseURL = "https://api.github.com"
-	
-	// IntegrationType is the type identifier for GitHub integrations
-	IntegrationType = "github"
-)
-
-// Integration implements the GitHub integration
-type Integration struct {
-	Name        string `json:"name"`
-	Token       string `json:"token"`
-	APIBaseURL  string `json:"api_base_url"`
-	Username    string `json:"username"`
-	initialized bool
+// GitHubIntegration implements the Integration interface for GitHub
+type GitHubIntegration struct {
+	Name          string
+	Token         string
+	Username      string
+	Organizations []string
+	Repositories  []string
+	client        *graphql.Client
+	initialized   bool
 }
 
-// NewIntegration creates a new GitHub integration
-func NewIntegration(name string) *Integration {
-	return &Integration{
-		Name:       name,
-		APIBaseURL: DefaultAPIBaseURL,
-	}
+// GitHubPullRequest represents a GitHub pull request
+type GitHubPullRequest struct {
+	ID            string    `json:"id"`
+	Number        int       `json:"number"`
+	Title         string    `json:"title"`
+	URL           string    `json:"url"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+	Repository    string    `json:"repository"`
+	Author        string    `json:"author"`
+	ReviewStatus  string    `json:"reviewStatus"`
+	Mergeable     string    `json:"mergeable"`
+	PipelineState string    `json:"pipelineState"`
+	Comments      []Comment `json:"comments"`
+	ReviewThreads []Comment `json:"reviewThreads"`
 }
 
-// GetName returns the name of the integration
-func (g *Integration) GetName() string {
+// Comment represents a comment on GitHub
+type Comment struct {
+	ID        string    `json:"id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+	Author    string    `json:"author"`
+	URL       string    `json:"url"`
+	Path      string    `json:"path,omitempty"`
+	Line      int       `json:"line,omitempty"`
+}
+
+// Diff represents a code difference
+type Diff struct {
+	FilePath    string `json:"filePath"`
+	Patch       string `json:"patch"`
+	Additions   int    `json:"additions"`
+	Deletions   int    `json:"deletions"`
+	ChangedFile string `json:"changedFile"`
+}
+
+// Issue represents a GitHub issue
+type Issue struct {
+	ID         string    `json:"id"`
+	Number     int       `json:"number"`
+	Title      string    `json:"title"`
+	Body       string    `json:"body"`
+	URL        string    `json:"url"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	Repository string    `json:"repository"`
+	Labels     []string  `json:"labels"`
+}
+
+// SecurityAlert represents a GitHub security alert
+type SecurityAlert struct {
+	ID          string    `json:"id"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Severity    string    `json:"severity"`
+	Description string    `json:"description"`
+	URL         string    `json:"url"`
+	Repository  string    `json:"repository"`
+}
+
+// GetName returns the name of the GitHub integration
+func (g *GitHubIntegration) GetName() string {
 	return g.Name
 }
 
-// GetType returns the type of the integration
-func (g *Integration) GetType() string {
-	return IntegrationType
-}
-
-// Initialize sets up the integration with the necessary configuration
-func (g *Integration) Initialize(config map[string]interface{}) error {
-	if token, ok := config["token"].(string); ok && token != "" {
+// Initialize sets up the GitHub integration with the necessary configuration
+func (g *GitHubIntegration) Initialize(config map[string]interface{}) error {
+	if token, ok := config["token"].(string); ok {
 		g.Token = token
 	} else {
-		return errors.New("token is required for GitHub integration")
+		return errors.New("GitHub token is required")
 	}
 
-	if username, ok := config["username"].(string); ok && username != "" {
+	if username, ok := config["username"].(string); ok {
 		g.Username = username
 	} else {
-		return errors.New("username is required for GitHub integration")
+		return errors.New("GitHub username is required")
 	}
 
-	if apiBaseURL, ok := config["api_base_url"].(string); ok && apiBaseURL != "" {
-		g.APIBaseURL = apiBaseURL
+	if orgs, ok := config["organizations"].([]string); ok {
+		g.Organizations = orgs
 	}
 
+	if repos, ok := config["repositories"].([]string); ok {
+		g.Repositories = repos
+	}
+
+	// Initialize the GraphQL client
+	client := graphql.NewClient("https://api.github.com/graphql")
+
+	// Create an HTTP client with authorization transport
+	httpClient := &http.Client{
+		Transport: g.createTransport(),
+	}
+
+	// Set the client to use our custom HTTP client
+	client.HttpClient = httpClient
+	g.client = client
 	g.initialized = true
+
 	return nil
 }
 
-// Validate checks if the integration is properly configured
-func (g *Integration) Validate() error {
+// Validate checks if the GitHub integration is properly configured
+func (g *GitHubIntegration) Validate() error {
 	if !g.initialized {
-		return errors.New("github integration not initialized")
+		return errors.New("integration not initialized")
 	}
-	
+
 	if g.Token == "" {
-		return errors.New("github token is required")
+		return errors.New("GitHub token is required")
 	}
-	
+
 	if g.Username == "" {
-		return errors.New("github username is required")
+		return errors.New("GitHub username is required")
 	}
-	
+
 	return nil
 }
 
-// GetPullRequests retrieves pull requests created by the user
-// Returns a list of pull requests with their details
-//
-// Options:
-// - state: string ("open", "closed", "all") - default: "open"
-// - sort: string ("created", "updated", "popularity", "long-running") - default: "created"
-// - direction: string ("asc", "desc") - default: "desc"
-// - per_page: int - default: 30, max: 100
-// - page: int - default: 1
-func (g *Integration) GetPullRequests(ctx context.Context, options map[string]interface{}) ([]integrations.PullRequest, error) {
+// GetType returns the type of the integration
+func (g *GitHubIntegration) GetType() string {
+	return "github"
+}
+
+// createTransport creates an HTTP transport with authentication for GitHub API
+func (g *GitHubIntegration) createTransport() http.RoundTripper {
+	return &authTransport{
+		token:     g.Token,
+		transport: http.DefaultTransport,
+	}
+}
+
+// authTransport is a custom HTTP transport for GitHub API authentication
+type authTransport struct {
+	token     string
+	transport http.RoundTripper
+}
+
+func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req.Header.Set("Authorization", "bearer "+t.token)
+	return t.transport.RoundTrip(req)
+}
+
+// GetPullRequestsNeedingReview fetches PRs that need the user's review
+func (g *GitHubIntegration) GetPullRequestsNeedingReview(ctx context.Context) ([]GitHubPullRequest, error) {
 	if err := g.Validate(); err != nil {
 		return nil, err
 	}
 
-	// Set default options
-	if options == nil {
-		options = make(map[string]interface{})
+	query := `
+	query($username: String!) {
+		search(query: "is:open is:pr review-requested:$username", type: ISSUE, first: 100) {
+			nodes {
+				... on PullRequest {
+					id
+					number
+					title
+					url
+					createdAt
+					updatedAt
+					repository {
+						nameWithOwner
+					}
+					author {
+						login
+					}
+					reviewDecision
+					mergeable
+					commits(last: 1) {
+						nodes {
+							commit {
+								statusCheckRollup {
+									state
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	`
+
+	req := graphql.NewRequest(query)
+	req.Var("username", g.Username)
+
+	var response struct {
+		Search struct {
+			Nodes []struct {
+				ID         string `json:"id"`
+				Number     int    `json:"number"`
+				Title      string `json:"title"`
+				URL        string `json:"url"`
+				CreatedAt  string `json:"createdAt"`
+				UpdatedAt  string `json:"updatedAt"`
+				Repository struct {
+					NameWithOwner string `json:"nameWithOwner"`
+				} `json:"repository"`
+				Author struct {
+					Login string `json:"login"`
+				} `json:"author"`
+				ReviewDecision string `json:"reviewDecision"`
+				Mergeable      string `json:"mergeable"`
+				Commits        struct {
+					Nodes []struct {
+						Commit struct {
+							StatusCheckRollup struct {
+								State string `json:"state"`
+							} `json:"statusCheckRollup"`
+						} `json:"commit"`
+					} `json:"nodes"`
+				} `json:"commits"`
+			} `json:"nodes"`
+		} `json:"search"`
 	}
 
-	state := getStringOption(options, "state", "open")
-	sort := getStringOption(options, "sort", "created")
-	direction := getStringOption(options, "direction", "desc")
-	perPage := getIntOption(options, "per_page", 30)
-	page := getIntOption(options, "page", 1)
+	if err := g.client.Run(ctx, req, &response); err != nil {
+		return nil, fmt.Errorf("failed to execute GraphQL query: %w", err)
+	}
 
-	// Construct URL
-	url := fmt.Sprintf("%s/search/issues?q=author:%s+type:pr+state:%s&sort=%s&order=%s&per_page=%d&page=%d",
-		g.APIBaseURL, g.Username, state, sort, direction, perPage, page)
+	prs := make([]GitHubPullRequest, 0, len(response.Search.Nodes))
+	for _, node := range response.Search.Nodes {
+		createdAt, _ := time.Parse(time.RFC3339, node.CreatedAt)
+		updatedAt, _ := time.Parse(time.RFC3339, node.UpdatedAt)
 
-	// Make API request
-	resp, err := g.makeRequest(ctx, "GET", url, nil)
-	if err != nil {
+		pipelineState := "UNKNOWN"
+		if len(node.Commits.Nodes) > 0 && node.Commits.Nodes[0].Commit.StatusCheckRollup.State != "" {
+			pipelineState = node.Commits.Nodes[0].Commit.StatusCheckRollup.State
+		}
+
+		prs = append(prs, GitHubPullRequest{
+			ID:            node.ID,
+			Number:        node.Number,
+			Title:         node.Title,
+			URL:           node.URL,
+			CreatedAt:     createdAt,
+			UpdatedAt:     updatedAt,
+			Repository:    node.Repository.NameWithOwner,
+			Author:        node.Author.Login,
+			ReviewStatus:  node.ReviewDecision,
+			Mergeable:     node.Mergeable,
+			PipelineState: pipelineState,
+		})
+	}
+
+	return prs, nil
+}
+
+// GetUserPullRequests fetches PRs created by the user
+func (g *GitHubIntegration) GetUserPullRequests(ctx context.Context) ([]GitHubPullRequest, error) {
+	if err := g.Validate(); err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 
-	// Parse response
-	var searchResult struct {
-		Items []struct {
-			Number      int       `json:"number"`
-			Title       string    `json:"title"`
-			State       string    `json:"state"`
-			HTMLURL     string    `json:"html_url"`
-			User        User      `json:"user"`
-			Body        string    `json:"body"`
-			CreatedAt   time.Time `json:"created_at"`
-			UpdatedAt   time.Time `json:"updated_at"`
-			Repository  Repository `json:"repository"`
+	query := `
+	query($username: String!) {
+		search(query: "is:open is:pr author:$username", type: ISSUE, first: 100) {
+			nodes {
+				... on PullRequest {
+					id
+					number
+					title
+					url
+					createdAt
+					updatedAt
+					repository {
+						nameWithOwner
+					}
+					author {
+						login
+					}
+					reviewDecision
+					mergeable
+					commits(last: 1) {
+						nodes {
+							commit {
+								statusCheckRollup {
+									state
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	`
+
+	req := graphql.NewRequest(query)
+	req.Var("username", g.Username)
+
+	var response struct {
+		Search struct {
+			Nodes []struct {
+				ID         string `json:"id"`
+				Number     int    `json:"number"`
+				Title      string `json:"title"`
+				URL        string `json:"url"`
+				CreatedAt  string `json:"createdAt"`
+				UpdatedAt  string `json:"updatedAt"`
+				Repository struct {
+					NameWithOwner string `json:"nameWithOwner"`
+				} `json:"repository"`
+				Author struct {
+					Login string `json:"login"`
+				} `json:"author"`
+				ReviewDecision string `json:"reviewDecision"`
+				Mergeable      string `json:"mergeable"`
+				Commits        struct {
+					Nodes []struct {
+						Commit struct {
+							StatusCheckRollup struct {
+								State string `json:"state"`
+							} `json:"statusCheckRollup"`
+						} `json:"commit"`
+					} `json:"nodes"`
+				} `json:"commits"`
+			} `json:"nodes"`
+		} `json:"search"`
+	}
+
+	if err := g.client.Run(ctx, req, &response); err != nil {
+		return nil, fmt.Errorf("failed to execute GraphQL query: %w", err)
+	}
+
+	prs := make([]GitHubPullRequest, 0, len(response.Search.Nodes))
+	for _, node := range response.Search.Nodes {
+		createdAt, _ := time.Parse(time.RFC3339, node.CreatedAt)
+		updatedAt, _ := time.Parse(time.RFC3339, node.UpdatedAt)
+
+		pipelineState := "UNKNOWN"
+		if len(node.Commits.Nodes) > 0 && node.Commits.Nodes[0].Commit.StatusCheckRollup.State != "" {
+			pipelineState = node.Commits.Nodes[0].Commit.StatusCheckRollup.State
+		}
+
+		prs = append(prs, GitHubPullRequest{
+			ID:            node.ID,
+			Number:        node.Number,
+			Title:         node.Title,
+			URL:           node.URL,
+			CreatedAt:     createdAt,
+			UpdatedAt:     updatedAt,
+			Repository:    node.Repository.NameWithOwner,
+			Author:        node.Author.Login,
+			ReviewStatus:  node.ReviewDecision,
+			Mergeable:     node.Mergeable,
+			PipelineState: pipelineState,
+		})
+	}
+
+	return prs, nil
+}
+
+// GetPullRequestComments fetches comments on PRs relevant to the user
+func (g *GitHubIntegration) GetPullRequestComments(ctx context.Context, prNumber int, repo string) ([]Comment, error) {
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Parse the owner and repo name
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return nil, fmt.Errorf("invalid repository format: %s", repo)
+	}
+	owner, repoName := parts[0], parts[1]
+
+	query := `
+	query($owner: String!, $name: String!, $number: Int!) {
+		repository(owner: $owner, name: $name) {
+			pullRequest(number: $number) {
+				comments(first: 100) {
+					nodes {
+						id
+						body
+						createdAt
+						author {
+							login
+						}
+						url
+					}
+				}
+				reviewThreads(first: 100) {
+					nodes {
+						comments(first: 100) {
+							nodes {
+								id
+								body
+								createdAt
+								author {
+									login
+								}
+								url
+								path
+								line
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	`
+
+	req := graphql.NewRequest(query)
+	req.Var("owner", owner)
+	req.Var("name", repoName)
+	req.Var("number", prNumber)
+
+	var response struct {
+		Repository struct {
 			PullRequest struct {
-				URL string `json:"url"`
-			} `json:"pull_request"`
-		} `json:"items"`
+				Comments struct {
+					Nodes []struct {
+						ID        string `json:"id"`
+						Body      string `json:"body"`
+						CreatedAt string `json:"createdAt"`
+						Author    struct {
+							Login string `json:"login"`
+						} `json:"author"`
+						URL string `json:"url"`
+					} `json:"nodes"`
+				} `json:"comments"`
+				ReviewThreads struct {
+					Nodes []struct {
+						Comments struct {
+							Nodes []struct {
+								ID        string `json:"id"`
+								Body      string `json:"body"`
+								CreatedAt string `json:"createdAt"`
+								Author    struct {
+									Login string `json:"login"`
+								} `json:"author"`
+								URL  string `json:"url"`
+								Path string `json:"path"`
+								Line int    `json:"line"`
+							} `json:"nodes"`
+						} `json:"comments"`
+					} `json:"nodes"`
+				} `json:"reviewThreads"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&searchResult); err != nil {
-		return nil, fmt.Errorf("failed to parse GitHub API response: %w", err)
+	if err := g.client.Run(ctx, req, &response); err != nil {
+		return nil, fmt.Errorf("failed to execute GraphQL query: %w", err)
 	}
 
-	// Map to our model
-	result := make
+	var comments []Comment
+
+	// Process regular comments
+	for _, node := range response.Repository.PullRequest.Comments.Nodes {
+		createdAt, _ := time.Parse(time.RFC3339, node.CreatedAt)
+
+		// Check if the comment mentions the user or is from the user
+		if strings.Contains(node.Body, "@"+g.Username) || node.Author.Login == g.Username {
+			comments = append(comments, Comment{
+				ID:        node.ID,
+				Body:      node.Body,
+				CreatedAt: createdAt,
+				Author:    node.Author.Login,
+				URL:       node.URL,
+			})
+		}
+	}
+
+	// Process review thread comments
+	for _, thread := range response.Repository.PullRequest.ReviewThreads.Nodes {
+		for _, node := range thread.Comments.Nodes {
+			createdAt, _ := time.Parse(time.RFC3339, node.CreatedAt)
+
+			// Check if the comment mentions the user or is from the user
+			if strings.Contains(node.Body, "@"+g.Username) || node.Author.Login == g.Username {
+				comments = append(comments, Comment{
+					ID:        node.ID,
+					Body:      node.Body,
+					CreatedAt: createdAt,
+					Author:    node.Author.Login,
+					URL:       node.URL,
+					Path:      node.Path,
+					Line:      node.Line,
+				})
+			}
+		}
+	}
+
+	return comments, nil
+}
+
+// GetPullRequestDiff fetches the diff for a PR
+func (g *GitHubIntegration) GetPullRequestDiff(ctx context.Context, prNumber int, repo string) ([]Diff, error) {
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Parse the owner and repo name
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return nil, fmt.Errorf("invalid repository format: %s", repo)
+	}
+	owner, repoName := parts[0], parts[1]
+
+	query := `
+	query($owner: String!, $name: String!, $number: Int!) {
+		repository(owner: $owner, name: $name) {
+			pullRequest(number: $number) {
+				files(first: 100) {
+					nodes {
+						path
+						additions
+						deletions
+						patch
+					}
+				}
+			}
+		}
+	}
+	`
+
+	req := graphql.NewRequest(query)
+	req.Var("owner", owner)
+	req.Var("name", repoName)
+	req.Var("number", prNumber)
+
+	var response struct {
+		Repository struct {
+			PullRequest struct {
+				Files struct {
+					Nodes []struct {
+						Path      string `json:"path"`
+						Additions int    `json:"additions"`
+						Deletions int    `json:"deletions"`
+						Patch     string `json:"patch"`
+					} `json:"nodes"`
+				} `json:"files"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	}
+
+	if err := g.client.Run(ctx, req, &response); err != nil {
+		return nil, fmt.Errorf("failed to execute GraphQL query: %w", err)
+	}
+
+	diffs := make([]Diff, 0, len(response.Repository.PullRequest.Files.Nodes))
+	for _, node := range response.Repository.PullRequest.Files.Nodes {
+		diffs = append(diffs, Diff{
+			FilePath:  node.Path,
+			Patch:     node.Patch,
+			Additions: node.Additions,
+			Deletions: node.Deletions,
+		})
+	}
+
+	return diffs, nil
+}
+
+// GetPipelineStatus fetches the status of CI/CD pipelines for a PR
+func (g *GitHubIntegration) GetPipelineStatus(ctx context.Context, prNumber int, repo string) (string, error) {
+	if err := g.Validate(); err != nil {
+		return "", err
+	}
+
+	// Parse the owner and repo name
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return "", fmt.Errorf("invalid repository format: %s", repo)
+	}
+	owner, repoName := parts[0], parts[1]
+
+	query := `
+	query($owner: String!, $name: String!, $number: Int!) {
+		repository(owner: $owner, name: $name) {
+			pullRequest(number: $number) {
+				commits(last: 1) {
+					nodes {
+						commit {
+							statusCheckRollup {
+								state
+								contexts(first: 10) {
+									nodes {
+										... on StatusContext {
+											state
+											context
+											description
+										}
+										... on CheckRun {
+											status
+											conclusion
+											name
+											title
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	`
+
+	req := graphql.NewRequest(query)
+	req.Var("owner", owner)
+	req.Var("name", repoName)
+	req.Var("number", prNumber)
+
+	var response struct {
+		Repository struct {
+			PullRequest struct {
+				Commits struct {
+					Nodes []struct {
+						Commit struct {
+							StatusCheckRollup struct {
+								State    string `json:"state"`
+								Contexts struct {
+									Nodes []struct {
+										State       string `json:"state"`
+										Context     string `json:"context"`
+										Description string `json:"description"`
+										Status      string `json:"status"`
+										Conclusion  string `json:"conclusion"`
+										Name        string `json:"name"`
+										Title       string `json:"title"`
+									} `json:"nodes"`
+								} `json:"contexts"`
+							} `json:"statusCheckRollup"`
+						} `json:"commit"`
+					} `json:"nodes"`
+				} `json:"commits"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	}
+
+	if err := g.client.Run(ctx, req, &response); err != nil {
+		return "", fmt.Errorf("failed to execute GraphQL query: %w", err)
+	}
+
+	if len(response.Repository.PullRequest.Commits.Nodes) == 0 {
+		return "UNKNOWN", nil
+	}
+
+	commit := response.Repository.PullRequest.Commits.Nodes[0].Commit
+	if commit.StatusCheckRollup.State == "" {
+		return "NO_STATUS", nil
+	}
+
+	return commit.StatusCheckRollup.State, nil
+}
+
+// GetAssignedIssues fetches open issues assigned to the user
+func (g *GitHubIntegration) GetAssignedIssues(ctx context.Context) ([]Issue, error) {
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+
+	query := `
+	query($username: String!) {
+		search(query: "is:open is:issue assignee:$username", type: ISSUE, first: 100) {
+			nodes {
+				... on Issue {
+					id
+					number
+					title
+					body
+					url
+					createdAt
+					updatedAt
+					repository {
+						nameWithOwner
+					}
+					labels(first: 10) {
+						nodes {
+							name
+						}
+					}
+				}
+			}
+		}
+	}
+	`
+
+	req := graphql.NewRequest(query)
+	req.Var("username", g.Username)
+
+	var response struct {
+		Search struct {
+			Nodes []struct {
+				ID         string `json:"id"`
+				Number     int    `json:"number"`
+				Title      string `json:"title"`
+				Body       string `json:"body"`
+				URL        string `json:"url"`
+				CreatedAt  string `json:"createdAt"`
+				UpdatedAt  string `json:"updatedAt"`
+				Repository struct {
+					NameWithOwner string `json:"nameWithOwner"`
+				} `json:"repository"`
+				Labels struct {
+					Nodes []struct {
+						Name string `json:"name"`
+					} `json:"nodes"`
+				} `json:"labels"`
+			} `json:"nodes"`
+		} `json:"search"`
+	}
+
+	if err := g.client.Run(ctx, req, &response); err != nil {
+		return nil, fmt.Errorf("failed to execute GraphQL query: %w", err)
+	}
+
+	issues := make([]Issue, 0, len(response.Search.Nodes))
+	for _, node := range response.Search.Nodes {
+		createdAt, _ := time.Parse(time.RFC3339, node.CreatedAt)
+		updatedAt, _ := time.Parse(time.RFC3339, node.UpdatedAt)
+
+		labels := make([]string, 0, len(node.Labels.Nodes))
+		for _, label := range node.Labels.Nodes {
+			labels = append(labels, label.Name)
+		}
+
+		issues = append(issues, Issue{
+			ID:         node.ID,
+			Number:     node.Number,
+			Title:      node.Title,
+			Body:       node.Body,
+			URL:        node.URL,
+			CreatedAt:  createdAt,
+			UpdatedAt:  updatedAt,
+			Repository: node.Repository.NameWithOwner,
+			Labels:     labels,
+		})
+	}
+
+	return issues, nil
+}
+
+// GetMentions fetches comments that mention the user
+func (g *GitHubIntegration) GetMentions(ctx context.Context) ([]Comment, error) {
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+
+	query := `
+	query($username: String!) {
+		search(query: "is:open mentions:$username", type: ISSUE, first: 100) {
+			nodes {
+				... on Issue {
+					id
+					title
+					url
+					comments(first: 20) {
+						nodes {
+							id
+							body
+							createdAt
+							author {
+								login
+							}
+							url
+						}
+					}
+				}
+				... on PullRequest {
+					id
+					title
+					url
+					comments(first: 20) {
+						nodes {
+							id
+							body
+							createdAt
+							author {
+								login
+							}
+							url
+						}
+					}
+				}
+			}
+		}
+	}
+	`
+
+	req := graphql.NewRequest(query)
+	req.Var("username", g.Username)
+
+	var response struct {
+		Search struct {
+			Nodes []struct {
+				ID       string `json:"id"`
+				Title    string `json:"title"`
+				URL      string `json:"url"`
+				Comments struct {
+					Nodes []struct {
+						ID        string `json:"id"`
+						Body      string `json:"body"`
+						CreatedAt string `json:"createdAt"`
+						Author    struct {
+							Login string `json:"login"`
+						} `json:"author"`
+						URL string `json:"url"`
+					} `json:"nodes"`
+				} `json:"comments"`
+			} `json:"nodes"`
+		} `json:"search"`
+	}
+
+	if err := g.client.Run(ctx, req, &response); err != nil {
+		return nil, fmt.Errorf("failed to execute GraphQL query: %w", err)
+	}
+
+	var comments []Comment
+	for _, node := range response.Search.Nodes {
+		for _, comment := range node.Comments.Nodes {
+			if strings.Contains(comment.Body, "@"+g.Username) {
+				createdAt, _ := time.Parse(time.RFC3339, comment.CreatedAt)
+
+				comments = append(comments, Comment{
+					ID:        comment.ID,
+					Body:      comment.Body,
+					CreatedAt: createdAt,
+					Author:    comment.Author.Login,
+					URL:       comment.URL,
+				})
+			}
+		}
+	}
+
+	return comments, nil
+}
+
+// GetSecurityAlerts fetches security alerts for repositories
+func (g *GitHubIntegration) GetSecurityAlerts(ctx context.Context) ([]SecurityAlert, error) {
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+
+	if len(g.Repositories) == 0 {
+		return nil, errors.New("no repositories configured")
+	}
+
+	alerts := []SecurityAlert{}
+
+	for _, repoFullName := range g.Repositories {
+		parts := strings.Split(repoFullName, "/")
+		if len(parts) != 2 {
+			continue
+		}
+		owner, repoName := parts[0], parts[1]
+
+		query := `
+		query($owner: String!, $name: String!) {
+			repository(owner: $owner, name: $name) {
+				vulnerabilityAlerts(first: 100) {
+					nodes {
+						id
+						createdAt
+						securityVulnerability {
+							severity
+							advisory {
+								description
+							}
+						}
+					}
+				}
+			}
+		}
+		`
+
+		req := graphql.NewRequest(query)
+		req.Var("owner", owner)
+		req.Var("name", repoName)
+
+		var response struct {
+			Repository struct {
+				VulnerabilityAlerts struct {
+					Nodes []struct {
+						ID                    string `json:"id"`
+						CreatedAt             string `json:"createdAt"`
+						SecurityVulnerability struct {
+							Severity string `json:"severity"`
+							Advisory struct {
+								Description string `json:"description"`
+							} `json:"advisory"`
+						} `json:"securityVulnerability"`
+					} `json:"nodes"`
+				} `json:"vulnerabilityAlerts"`
+			} `json:"repository"`
+		}
+
+		if err := g.client.Run(ctx, req, &response); err != nil {
+			continue
+		}
+
+		for _, node := range response.Repository.VulnerabilityAlerts.Nodes {
+			createdAt, _ := time.Parse(time.RFC3339, node.CreatedAt)
+
+			alerts = append(alerts, SecurityAlert{
+				ID:          node.ID,
+				CreatedAt:   createdAt,
+				Severity:    node.SecurityVulnerability.Severity,
+				Description: node.SecurityVulnerability.Advisory.Description,
+				URL:         fmt.Sprintf("https://github.com/%s/security/dependabot", repoFullName),
+				Repository:  repoFullName,
+			})
+		}
+	}
+
+	return alerts, nil
+}
+
+// NewGitHubIntegration creates a new GitHub integration instance
+func NewGitHubIntegration(name string) *GitHubIntegration {
+	return &GitHubIntegration{
+		Name: name,
+	}
+}

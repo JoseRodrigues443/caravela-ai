@@ -3,10 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
+	"github.com/JoseRodrigues443/caravela-ai/pkg/utils"
 	"github.com/spf13/cobra"
-	"github.com/yourusername/myproject/pkg/utils"
 )
 
 var (
