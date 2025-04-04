@@ -109,16 +109,13 @@ func (g *GitHubIntegration) Initialize(config map[string]interface{}) error {
 		g.Repositories = repos
 	}
 
-	// Initialize the GraphQL client
-	client := graphql.NewClient("https://api.github.com/graphql")
-
 	// Create an HTTP client with authorization transport
 	httpClient := &http.Client{
 		Transport: g.createTransport(),
 	}
 
-	// Set the client to use our custom HTTP client
-	client.HttpClient = httpClient
+	// Initialize the GraphQL client use custom HTTP client
+	client := graphql.NewClient("https://api.github.com/graphql", graphql.WithHTTPClient(httpClient))
 	g.client = client
 	g.initialized = true
 
@@ -172,9 +169,12 @@ func (g *GitHubIntegration) GetPullRequestsNeedingReview(ctx context.Context) ([
 		return nil, err
 	}
 
+	// Correct approach: Use a formatted search query string
+	searchQuery := fmt.Sprintf("is:open is:pr review-requested:%s", g.Username)
+
 	query := `
-	query($username: String!) {
-		search(query: "is:open is:pr review-requested:$username", type: ISSUE, first: 100) {
+	query($searchQuery: String!) {
+		search(query: $searchQuery, type: ISSUE, first: 100) {
 			nodes {
 				... on PullRequest {
 					id
@@ -207,7 +207,7 @@ func (g *GitHubIntegration) GetPullRequestsNeedingReview(ctx context.Context) ([
 	`
 
 	req := graphql.NewRequest(query)
-	req.Var("username", g.Username)
+	req.Var("searchQuery", searchQuery) // Pass the complete search query as a variable
 
 	var response struct {
 		Search struct {
@@ -277,9 +277,12 @@ func (g *GitHubIntegration) GetUserPullRequests(ctx context.Context) ([]GitHubPu
 		return nil, err
 	}
 
+	// Correct approach: Use a formatted search query string
+	searchQuery := fmt.Sprintf("is:open is:pr author:%s", g.Username)
+
 	query := `
-	query($username: String!) {
-		search(query: "is:open is:pr author:$username", type: ISSUE, first: 100) {
+	query($searchQuery: String!) {
+		search(query: $searchQuery, type: ISSUE, first: 100) {
 			nodes {
 				... on PullRequest {
 					id
@@ -312,7 +315,7 @@ func (g *GitHubIntegration) GetUserPullRequests(ctx context.Context) ([]GitHubPu
 	`
 
 	req := graphql.NewRequest(query)
-	req.Var("username", g.Username)
+	req.Var("searchQuery", searchQuery) // Pass the complete search query as a variable
 
 	var response struct {
 		Search struct {
@@ -524,6 +527,8 @@ func (g *GitHubIntegration) GetPullRequestDiff(ctx context.Context, prNumber int
 	}
 	owner, repoName := parts[0], parts[1]
 
+	// The GitHub GraphQL API doesn't provide direct access to the raw patch anymore
+	// We'll use the files data that is available
 	query := `
 	query($owner: String!, $name: String!, $number: Int!) {
 		repository(owner: $owner, name: $name) {
@@ -533,7 +538,7 @@ func (g *GitHubIntegration) GetPullRequestDiff(ctx context.Context, prNumber int
 						path
 						additions
 						deletions
-						patch
+						changeType
 					}
 				}
 			}
@@ -551,10 +556,10 @@ func (g *GitHubIntegration) GetPullRequestDiff(ctx context.Context, prNumber int
 			PullRequest struct {
 				Files struct {
 					Nodes []struct {
-						Path      string `json:"path"`
-						Additions int    `json:"additions"`
-						Deletions int    `json:"deletions"`
-						Patch     string `json:"patch"`
+						Path       string `json:"path"`
+						Additions  int    `json:"additions"`
+						Deletions  int    `json:"deletions"`
+						ChangeType string `json:"changeType"`
 					} `json:"nodes"`
 				} `json:"files"`
 			} `json:"pullRequest"`
@@ -568,10 +573,12 @@ func (g *GitHubIntegration) GetPullRequestDiff(ctx context.Context, prNumber int
 	diffs := make([]Diff, 0, len(response.Repository.PullRequest.Files.Nodes))
 	for _, node := range response.Repository.PullRequest.Files.Nodes {
 		diffs = append(diffs, Diff{
-			FilePath:  node.Path,
-			Patch:     node.Patch,
-			Additions: node.Additions,
-			Deletions: node.Deletions,
+			FilePath:    node.Path,
+			Additions:   node.Additions,
+			Deletions:   node.Deletions,
+			ChangedFile: node.ChangeType,
+			// Patch is not available via GraphQL anymore, would need REST API for that
+			Patch: "",
 		})
 	}
 
@@ -678,9 +685,12 @@ func (g *GitHubIntegration) GetAssignedIssues(ctx context.Context) ([]Issue, err
 		return nil, err
 	}
 
+	// Correct approach: Use a formatted search query string
+	searchQuery := fmt.Sprintf("is:open is:issue assignee:%s", g.Username)
+
 	query := `
-	query($username: String!) {
-		search(query: "is:open is:issue assignee:$username", type: ISSUE, first: 100) {
+	query($searchQuery: String!) {
+		search(query: $searchQuery, type: ISSUE, first: 100) {
 			nodes {
 				... on Issue {
 					id
@@ -705,7 +715,7 @@ func (g *GitHubIntegration) GetAssignedIssues(ctx context.Context) ([]Issue, err
 	`
 
 	req := graphql.NewRequest(query)
-	req.Var("username", g.Username)
+	req.Var("searchQuery", searchQuery) // Pass the complete search query as a variable
 
 	var response struct {
 		Search struct {
@@ -765,9 +775,12 @@ func (g *GitHubIntegration) GetMentions(ctx context.Context) ([]Comment, error) 
 		return nil, err
 	}
 
+	// Correct approach: Use a formatted search query string
+	searchQuery := fmt.Sprintf("is:open mentions:%s", g.Username)
+
 	query := `
-	query($username: String!) {
-		search(query: "is:open mentions:$username", type: ISSUE, first: 100) {
+	query($searchQuery: String!) {
+		search(query: $searchQuery, type: ISSUE, first: 100) {
 			nodes {
 				... on Issue {
 					id
@@ -807,7 +820,7 @@ func (g *GitHubIntegration) GetMentions(ctx context.Context) ([]Comment, error) 
 	`
 
 	req := graphql.NewRequest(query)
-	req.Var("username", g.Username)
+	req.Var("searchQuery", searchQuery) // Pass the complete search query as a variable
 
 	var response struct {
 		Search struct {

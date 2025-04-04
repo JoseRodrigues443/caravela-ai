@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	_ "github.com/mattn/go-sqlite3"
 )
 
 // SQLiteStore implements the DataStore interface using SQLite
@@ -177,7 +175,7 @@ func (s *SQLiteStore) GetCredentialsByUserID(userID int64) ([]Credential, error)
 	for rows.Next() {
 		var cred Credential
 		err := rows.Scan(
-			&cred.ID, &cred.UserID, &cred.ServiceName, 
+			&cred.ID, &cred.UserID, &cred.ServiceName,
 			&cred.KeyID, &cred.SecretData, &cred.CreatedAt, &cred.UpdatedAt,
 		)
 		if err != nil {
@@ -200,7 +198,7 @@ func (s *SQLiteStore) GetCredentialByID(id int64) (*Credential, error) {
 
 	var cred Credential
 	err := row.Scan(
-		&cred.ID, &cred.UserID, &cred.ServiceName, 
+		&cred.ID, &cred.UserID, &cred.ServiceName,
 		&cred.KeyID, &cred.SecretData, &cred.CreatedAt, &cred.UpdatedAt,
 	)
 	if err != nil {
@@ -221,7 +219,7 @@ func (s *SQLiteStore) CreateCredential(cred *Credential) error {
 	query := `INSERT INTO credentials (user_id, service_name, key_id, secret_data, created_at, updated_at) 
 				VALUES (?, ?, ?, ?, ?, ?)`
 	result, err := s.db.Exec(
-		query, 
+		query,
 		cred.UserID, cred.ServiceName, cred.KeyID, cred.SecretData, cred.CreatedAt, cred.UpdatedAt,
 	)
 	if err != nil {
@@ -242,7 +240,7 @@ func (s *SQLiteStore) UpdateCredential(cred *Credential) error {
 
 	query := `UPDATE credentials SET service_name = ?, key_id = ?, secret_data = ?, updated_at = ? WHERE id = ?`
 	_, err := s.db.Exec(
-		query, 
+		query,
 		cred.ServiceName, cred.KeyID, cred.SecretData, cred.UpdatedAt, cred.ID,
 	)
 	if err != nil {
@@ -275,7 +273,7 @@ func (s *SQLiteStore) GetServices() ([]Service, error) {
 	for rows.Next() {
 		var service Service
 		err := rows.Scan(
-			&service.ID, &service.Name, &service.Description, 
+			&service.ID, &service.Name, &service.Description,
 			&service.Endpoint, &service.Active, &service.CreatedAt, &service.UpdatedAt,
 		)
 		if err != nil {
@@ -297,7 +295,7 @@ func (s *SQLiteStore) GetServiceByID(id int64) (*Service, error) {
 
 	var service Service
 	err := row.Scan(
-		&service.ID, &service.Name, &service.Description, 
+		&service.ID, &service.Name, &service.Description,
 		&service.Endpoint, &service.Active, &service.CreatedAt, &service.UpdatedAt,
 	)
 	if err != nil {
@@ -305,3 +303,7 @@ func (s *SQLiteStore) GetServiceByID(id int64) (*Service, error) {
 			return nil, nil // Service not found
 		}
 		return nil, fmt.Errorf("failed to get service: %w", err)
+	}
+
+	return &service, nil
+}
