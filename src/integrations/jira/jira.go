@@ -1,0 +1,701 @@
+package integrations
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	jira "github.com/andygrunwald/go-jira"
+)
+
+// JiraIntegration implements the Integration interface for Jira
+type JiraIntegration struct {
+	Name        string
+	BaseURL     string
+	Username    string
+	APIToken    string
+	ProjectKeys []string
+	client      *jira.Client
+	initialized bool
+}
+
+// JiraIssue represents a Jira issue
+type JiraIssue struct {
+	ID          string    `json:"id"`
+	Key         string    `json:"key"`
+	Summary     string    `json:"summary"`
+	Description string    `json:"description"`
+	URL         string    `json:"url"`
+	Status      string    `json:"status"`
+	Priority    string    `json:"priority"`
+	Assignee    string    `json:"assignee"`
+	Reporter    string    `json:"reporter"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+	Project     string    `json:"project"`
+	IssueType   string    `json:"issueType"`
+	Labels      []string  `json:"labels"`
+	Comments    []Comment `json:"comments"`
+}
+
+// Comment represents a comment on Jira
+type Comment struct {
+	ID        string    `json:"id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+	Author    string    `json:"author"`
+	URL       string    `json:"url"`
+}
+
+// StatusChange represents a change in issue status
+type StatusChange struct {
+	IssueID   string    `json:"issueID"`
+	IssueKey  string    `json:"issueKey"`
+	Summary   string    `json:"summary"`
+	OldStatus string    `json:"oldStatus"`
+	NewStatus string    `json:"newStatus"`
+	ChangedBy string    `json:"changedBy"`
+	ChangedAt time.Time `json:"changedAt"`
+	URL       string    `json:"url"`
+}
+
+// WorklogEntry represents a time tracking entry
+type WorklogEntry struct {
+	ID               string    `json:"id"`
+	IssueID          string    `json:"issueID"`
+	IssueKey         string    `json:"issueKey"`
+	Author           string    `json:"author"`
+	TimeSpent        string    `json:"timeSpent"`
+	TimeSpentSeconds int       `json:"timeSpentSeconds"`
+	Comment          string    `json:"comment"`
+	CreatedAt        time.Time `json:"createdAt"`
+	URL              string    `json:"url"`
+}
+
+// Sprint represents a sprint in Jira
+type Sprint struct {
+	ID           int       `json:"id"`
+	Name         string    `json:"name"`
+	State        string    `json:"state"`
+	StartDate    time.Time `json:"startDate"`
+	EndDate      time.Time `json:"endDate"`
+	CompleteDate time.Time `json:"completeDate"`
+	BoardID      int       `json:"boardID"`
+}
+
+// Notification represents a Jira notification
+type Notification struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"createdAt"`
+	IsRead    bool      `json:"isRead"`
+	URL       string    `json:"url"`
+}
+
+// GetName returns the name of the Jira integration
+func (j *JiraIntegration) GetName() string {
+	return j.Name
+}
+
+// Initialize sets up the Jira integration with the necessary configuration
+func (j *JiraIntegration) Initialize(config map[string]interface{}) error {
+	if baseURL, ok := config["baseURL"].(string); ok {
+		j.BaseURL = baseURL
+	} else {
+		return errors.New("jira base URL is required")
+	}
+
+	if username, ok := config["username"].(string); ok {
+		j.Username = username
+	} else {
+		return errors.New("jira username is required")
+	}
+
+	if apiToken, ok := config["apiToken"].(string); ok {
+		j.APIToken = apiToken
+	} else {
+		return errors.New("jira API token is required")
+	}
+
+	if projects, ok := config["projectKeys"].([]string); ok {
+		j.ProjectKeys = projects
+	}
+
+	// Create a basic auth transport for Jira client
+	tp := jira.BasicAuthTransport{
+		Username: j.Username,
+		Password: j.APIToken,
+	}
+
+	client, err := jira.NewClient(tp.Client(), j.BaseURL)
+	if err != nil {
+		return fmt.Errorf("failed to create Jira client: %w", err)
+	}
+
+	j.client = client
+	j.initialized = true
+
+	return nil
+}
+
+// Validate checks if the Jira integration is properly configured
+func (j *JiraIntegration) Validate() error {
+	if !j.initialized {
+		return errors.New("integration not initialized")
+	}
+
+	if j.BaseURL == "" {
+		return errors.New("jira base URL is required")
+	}
+
+	if j.Username == "" {
+		return errors.New("jira username is required")
+	}
+
+	if j.APIToken == "" {
+		return errors.New("jira API token is required")
+	}
+
+	return nil
+}
+
+// GetType returns the type of the integration
+func (j *JiraIntegration) GetType() string {
+	return "jira"
+}
+
+// GetAssignedIssues fetches issues assigned to the user
+func (j *JiraIntegration) GetAssignedIssues(ctx context.Context) ([]JiraIssue, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// JQL query to find issues assigned to the current user
+	jql := fmt.Sprintf("assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+
+	// Add project filter if specified
+	if len(j.ProjectKeys) > 0 {
+		projectClause := fmt.Sprintf("project in (%s)", strings.Join(j.ProjectKeys, ", "))
+		jql = fmt.Sprintf("%s AND %s", jql, projectClause)
+	}
+
+	// Search for issues
+	options := &jira.SearchOptions{
+		MaxResults: 100,
+		Fields:     []string{"summary", "description", "status", "priority", "assignee", "reporter", "created", "updated", "project", "issuetype", "labels", "comment"},
+	}
+
+	issues, _, err := j.client.Issue.Search(jql, options)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search for assigned issues: %w", err)
+	}
+
+	return j.convertToJiraIssues(issues), nil
+}
+
+// GetReportedIssues fetches issues reported by the user
+func (j *JiraIntegration) GetReportedIssues(ctx context.Context) ([]JiraIssue, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// JQL query to find issues reported by the current user
+	jql := fmt.Sprintf("reporter = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+
+	// Add project filter if specified
+	if len(j.ProjectKeys) > 0 {
+		projectClause := fmt.Sprintf("project in (%s)", strings.Join(j.ProjectKeys, ", "))
+		jql = fmt.Sprintf("%s AND %s", jql, projectClause)
+	}
+
+	// Search for issues
+	options := &jira.SearchOptions{
+		MaxResults: 100,
+		Fields:     []string{"summary", "description", "status", "priority", "assignee", "reporter", "created", "updated", "project", "issuetype", "labels", "comment"},
+	}
+
+	issues, _, err := j.client.Issue.Search(jql, options)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search for reported issues: %w", err)
+	}
+
+	return j.convertToJiraIssues(issues), nil
+}
+
+// GetWatchedIssues fetches issues watched by the user
+func (j *JiraIntegration) GetWatchedIssues(ctx context.Context) ([]JiraIssue, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// JQL query to find issues being watched by the current user
+	jql := fmt.Sprintf("watcher = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+
+	// Add project filter if specified
+	if len(j.ProjectKeys) > 0 {
+		projectClause := fmt.Sprintf("project in (%s)", strings.Join(j.ProjectKeys, ", "))
+		jql = fmt.Sprintf("%s AND %s", jql, projectClause)
+	}
+
+	// Search for issues
+	options := &jira.SearchOptions{
+		MaxResults: 100,
+		Fields:     []string{"summary", "description", "status", "priority", "assignee", "reporter", "created", "updated", "project", "issuetype", "labels", "comment"},
+	}
+
+	issues, _, err := j.client.Issue.Search(jql, options)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search for watched issues: %w", err)
+	}
+
+	return j.convertToJiraIssues(issues), nil
+}
+
+// GetRecentlyUpdatedIssues fetches issues that were recently updated in the user's projects
+func (j *JiraIntegration) GetRecentlyUpdatedIssues(ctx context.Context, daysAgo int) ([]JiraIssue, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Calculate the date for the JQL query
+	since := time.Now().AddDate(0, 0, -daysAgo).Format("2006-01-02")
+
+	// JQL query to find recently updated issues
+	jql := fmt.Sprintf("updated >= %s ORDER BY updated DESC", since)
+
+	// Add project filter if specified
+	if len(j.ProjectKeys) > 0 {
+		projectClause := fmt.Sprintf("project in (%s)", strings.Join(j.ProjectKeys, ", "))
+		jql = fmt.Sprintf("%s AND %s", jql, projectClause)
+	}
+
+	// Search for issues
+	options := &jira.SearchOptions{
+		MaxResults: 100,
+		Fields:     []string{"summary", "description", "status", "priority", "assignee", "reporter", "created", "updated", "project", "issuetype", "labels", "comment"},
+	}
+
+	issues, _, err := j.client.Issue.Search(jql, options)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search for recently updated issues: %w", err)
+	}
+
+	return j.convertToJiraIssues(issues), nil
+}
+
+// GetStatusChanges fetches recent status changes for issues in user's projects
+func (j *JiraIntegration) GetStatusChanges(ctx context.Context, daysAgo int) ([]StatusChange, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// First, get recently updated issues
+	issues, err := j.GetRecentlyUpdatedIssues(ctx, daysAgo)
+	if err != nil {
+		return nil, err
+	}
+
+	statusChanges := []StatusChange{}
+
+	// For each issue, get the changelog to find status changes
+	for _, issue := range issues {
+		issueWithChangelog, _, err := j.client.Issue.Get(issue.Key, &jira.GetQueryOptions{
+			Expand: "changelog",
+		})
+
+		if err != nil {
+			continue
+		}
+
+		// Look for status changes in the changelog
+		for _, history := range issueWithChangelog.Changelog.Histories {
+			historyTime, _ := time.Parse("2006-01-02T15:04:05.999-0700", history.Created)
+
+			// Skip if the change is older than daysAgo
+			if time.Since(historyTime).Hours() > float64(daysAgo*24) {
+				continue
+			}
+
+			for _, item := range history.Items {
+				if item.Field == "status" {
+					statusChanges = append(statusChanges, StatusChange{
+						IssueID:   issue.ID,
+						IssueKey:  issue.Key,
+						Summary:   issue.Summary,
+						OldStatus: item.FromString,
+						NewStatus: item.ToString,
+						ChangedBy: history.Author.DisplayName,
+						ChangedAt: historyTime,
+						URL:       fmt.Sprintf("%s/browse/%s", j.BaseURL, issue.Key),
+					})
+				}
+			}
+		}
+	}
+
+	return statusChanges, nil
+}
+
+// GetMentions fetches comments that mention the user
+func (j *JiraIntegration) GetMentions(ctx context.Context, daysAgo int) ([]Comment, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// First, get issues that might have mentions (assigned, reported, watched)
+	assignedIssues, err := j.GetAssignedIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	watchedIssues, err := j.GetWatchedIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	recentIssues, err := j.GetRecentlyUpdatedIssues(ctx, daysAgo)
+	if err != nil {
+		return nil, err
+	}
+
+	// Combine all issues into a map to remove duplicates
+	issueMap := make(map[string]JiraIssue)
+	for _, issue := range assignedIssues {
+		issueMap[issue.Key] = issue
+	}
+	for _, issue := range watchedIssues {
+		issueMap[issue.Key] = issue
+	}
+	for _, issue := range recentIssues {
+		issueMap[issue.Key] = issue
+	}
+
+	// Look for mentions in comments
+	mentions := []Comment{}
+	for _, issue := range issueMap {
+		issue, _, err := j.client.Issue.Get(issue.Key, &jira.GetQueryOptions{
+			Expand: "comments",
+		})
+		if err != nil {
+			continue
+		}
+
+		for _, comment := range issue.Fields.Comments.Comments {
+			// Check if the comment mentions the user
+			if strings.Contains(comment.Body, fmt.Sprintf("[~%s]", j.Username)) ||
+				strings.Contains(comment.Body, fmt.Sprintf("@%s", j.Username)) {
+
+				// It seems comment.Created is a string, not a pointer to jira.Time
+				createdAt, _ := time.Parse("2006-01-02T15:04:05.999-0700", comment.Created)
+
+				// Skip if the comment is older than daysAgo
+				if time.Since(createdAt).Hours() > float64(daysAgo*24) {
+					continue
+				}
+
+				mentions = append(mentions, Comment{
+					ID:        comment.ID,
+					Body:      comment.Body,
+					CreatedAt: createdAt,
+					Author:    comment.Author.DisplayName,
+					URL:       fmt.Sprintf("%s/browse/%s?focusedCommentId=%s", j.BaseURL, issue.Key, comment.ID),
+				})
+			}
+		}
+	}
+
+	return mentions, nil
+}
+
+// GetUserWorklog fetches work logged by the user within the time period
+func (j *JiraIntegration) GetUserWorklog(ctx context.Context, daysAgo int) ([]WorklogEntry, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Get issues where user might have logged work
+	assignedIssues, err := j.GetAssignedIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	worklogEntries := []WorklogEntry{}
+	cutoffTime := time.Now().AddDate(0, 0, -daysAgo)
+
+	for _, issue := range assignedIssues {
+		worklogs, _, err := j.client.Issue.GetWorklogs(issue.Key)
+		if err != nil {
+			continue
+		}
+
+		for _, worklog := range worklogs.Worklogs {
+			// Skip if not created by the current user
+			if worklog.Author.Name != j.Username {
+				continue
+			}
+
+			// Use the actual time value from jira.Time
+			createdAt := time.Time(*worklog.Created)
+
+			// Skip if older than cutoff
+			if createdAt.Before(cutoffTime) {
+				continue
+			}
+
+			worklogEntries = append(worklogEntries, WorklogEntry{
+				ID:               worklog.ID,
+				IssueID:          issue.ID,
+				IssueKey:         issue.Key,
+				Author:           worklog.Author.DisplayName,
+				TimeSpent:        worklog.TimeSpent,
+				TimeSpentSeconds: worklog.TimeSpentSeconds,
+				Comment:          worklog.Comment,
+				CreatedAt:        createdAt,
+				URL:              fmt.Sprintf("%s/browse/%s?focusedWorklogId=%s", j.BaseURL, issue.Key, worklog.ID),
+			})
+		}
+	}
+
+	return worklogEntries, nil
+}
+
+// GetNotifications fetches user notifications
+func (j *JiraIntegration) GetNotifications(ctx context.Context, onlyUnread bool) ([]Notification, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Note: This is a custom API endpoint, which may vary based on Jira version
+	// Unfortunately, the official Jira API doesn't have a notifications endpoint
+	// This is a placeholder for a custom API call
+
+	req, err := j.client.NewRequest("GET", "/rest/api/2/myself/notification", nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create notification request: %w", err)
+	}
+
+	// Add query param for unread
+	if onlyUnread {
+		q := req.URL.Query()
+		q.Add("onlyUnread", "true")
+		req.URL.RawQuery = q.Encode()
+	}
+
+	var notificationResponse struct {
+		Notifications []struct {
+			ID        string    `json:"id"`
+			Title     string    `json:"title"`
+			Content   string    `json:"content"`
+			CreatedAt time.Time `json:"created"`
+			IsRead    bool      `json:"read"`
+			URL       string    `json:"url"`
+		} `json:"notifications"`
+	}
+
+	resp, err := j.client.Do(req, &notificationResponse)
+	if err != nil {
+		// If the API isn't available, we'll return a placeholder
+		// In a real implementation, you'd need to handle this based on your Jira version
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return []Notification{}, nil
+		}
+		return nil, fmt.Errorf("failed to fetch notifications: %w", err)
+	}
+
+	notifications := []Notification{}
+	for _, n := range notificationResponse.Notifications {
+		notifications = append(notifications, Notification{
+			ID:        n.ID,
+			Title:     n.Title,
+			Content:   n.Content,
+			CreatedAt: n.CreatedAt,
+			IsRead:    n.IsRead,
+			URL:       n.URL,
+		})
+	}
+
+	return notifications, nil
+}
+
+// GetActiveSprints fetches active sprints for the user's teams/boards
+func (j *JiraIntegration) GetActiveSprints(ctx context.Context) ([]Sprint, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	// First, get all boards for the configured projects
+	boards := []jira.Board{}
+
+	for _, projectKey := range j.ProjectKeys {
+		boardOptions := &jira.BoardListOptions{
+			ProjectKeyOrID: projectKey,
+		}
+
+		projectBoards, _, err := j.client.Board.GetAllBoards(boardOptions)
+		if err != nil {
+			continue
+		}
+
+		boards = append(boards, projectBoards.Values...)
+	}
+
+	// Then get active sprints for each board
+	activeSprints := []Sprint{}
+
+	for _, board := range boards {
+		// Note: The go-jira library doesn't have a GetAllSprintsOptions parameter
+		// We'll need to filter active sprints after retrieving them
+		sprints, _, err := j.client.Board.GetAllSprints(fmt.Sprintf("%d", board.ID))
+		if err != nil {
+			continue
+		}
+
+		// Handle time fields correctly when they're pointers to time.Time
+		var startDate, endDate, completeDate time.Time
+		for _, sprint := range sprints {
+			// Skip sprints that aren't active
+			if sprint.State != "active" {
+				continue
+			}
+
+			if sprint.StartDate != nil {
+				startDate = *sprint.StartDate
+			}
+
+			if sprint.EndDate != nil {
+				endDate = *sprint.EndDate
+			}
+
+			if sprint.CompleteDate != nil {
+				completeDate = *sprint.CompleteDate
+			}
+
+			activeSprints = append(activeSprints, Sprint{
+				ID:           sprint.ID,
+				Name:         sprint.Name,
+				State:        sprint.State,
+				StartDate:    startDate,
+				EndDate:      endDate,
+				CompleteDate: completeDate,
+				BoardID:      board.ID,
+			})
+		}
+	}
+	return activeSprints, nil
+}
+
+// GetIssueDetail fetches detailed information about a specific issue
+func (j *JiraIntegration) GetIssueDetail(ctx context.Context, issueKey string) (*JiraIssue, error) {
+	if err := j.Validate(); err != nil {
+		return nil, err
+	}
+
+	issue, _, err := j.client.Issue.Get(issueKey, &jira.GetQueryOptions{
+		Expand: "changelog,comments",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get issue details: %w", err)
+	}
+
+	jiraIssues := j.convertToJiraIssues([]jira.Issue{*issue})
+	if len(jiraIssues) == 0 {
+		return nil, fmt.Errorf("failed to convert issue: %s", issueKey)
+	}
+
+	// Comments should already be in the issue if we expanded "comments"
+	if issue.Fields.Comments != nil {
+		jiraComments := []Comment{}
+		for _, comment := range issue.Fields.Comments.Comments {
+			// It seems comment.Created is a string, not a pointer to jira.Time
+			createdAt, _ := time.Parse("2006-01-02T15:04:05.999-0700", comment.Created)
+			jiraComments = append(jiraComments, Comment{
+				ID:        comment.ID,
+				Body:      comment.Body,
+				CreatedAt: createdAt,
+				Author:    comment.Author.DisplayName,
+				URL:       fmt.Sprintf("%s/browse/%s?focusedCommentId=%s", j.BaseURL, issueKey, comment.ID),
+			})
+		}
+		jiraIssues[0].Comments = jiraComments
+	}
+
+	return &jiraIssues[0], nil
+}
+
+// Helper function to convert Jira API issues to our JiraIssue format
+func (j *JiraIntegration) convertToJiraIssues(issues []jira.Issue) []JiraIssue {
+	result := []JiraIssue{}
+
+	for _, issue := range issues {
+		// Use the actual time values from jira.Time
+		createdAt := time.Time(issue.Fields.Created)
+		updatedAt := time.Time(issue.Fields.Updated)
+
+		// Get assignee
+		assignee := ""
+		if issue.Fields.Assignee != nil {
+			assignee = issue.Fields.Assignee.DisplayName
+		}
+
+		// Get reporter
+		reporter := ""
+		if issue.Fields.Reporter != nil {
+			reporter = issue.Fields.Reporter.DisplayName
+		}
+
+		// Get labels
+		labels := []string{}
+		if issue.Fields.Labels != nil {
+			labels = issue.Fields.Labels
+		}
+
+		// Get status
+		status := ""
+		if issue.Fields.Status != nil {
+			status = issue.Fields.Status.Name
+		}
+
+		// Get priority
+		priority := ""
+		if issue.Fields.Priority != nil {
+			priority = issue.Fields.Priority.Name
+		}
+
+		// Get issue type - note that Type field is not a pointer in the jira library
+		issueType := ""
+		if issue.Fields.Type.Name != "" {
+			issueType = issue.Fields.Type.Name
+		}
+
+		result = append(result, JiraIssue{
+			ID:          issue.ID,
+			Key:         issue.Key,
+			Summary:     issue.Fields.Summary,
+			Description: issue.Fields.Description,
+			URL:         fmt.Sprintf("%s/browse/%s", j.BaseURL, issue.Key),
+			Status:      status,
+			Priority:    priority,
+			Assignee:    assignee,
+			Reporter:    reporter,
+			CreatedAt:   createdAt,
+			UpdatedAt:   updatedAt,
+			Project:     issue.Fields.Project.Key,
+			IssueType:   issueType,
+			Labels:      labels,
+			Comments:    []Comment{}, // Comments are fetched separately
+		})
+	}
+
+	return result
+}
+
+// NewJiraIntegration creates a new Jira integration instance
+func NewJiraIntegration(name string) *JiraIntegration {
+	return &JiraIntegration{
+		Name: name,
+	}
+}
