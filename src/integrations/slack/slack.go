@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"strings"
 	"time"
 
@@ -103,6 +105,23 @@ type SlackNotification struct {
 	Link      string    `json:"link"`
 }
 
+// createHTTPClient creates an HTTP client with sensible timeout values
+func createHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 20,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
+			DialContext: (&net.Dialer{
+				Timeout:   10 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+		},
+	}
+}
+
 // GetName returns the name of the Slack integration
 func (s *SlackIntegration) GetName() string {
 	return s.Name
@@ -134,14 +153,419 @@ func (s *SlackIntegration) Initialize(config map[string]interface{}) error {
 		s.Channels = channels
 	}
 
-	// Initialize the Slack clients
-	s.client = slack.New(s.Token)
+	// Initialize the Slack clients with custom HTTP client that has reasonable timeouts
+	s.client = slack.New(
+		s.Token,
+		slack.OptionHTTPClient(createHTTPClient()),
+	)
 
 	if s.BotToken != "" {
-		s.botClient = slack.New(s.BotToken)
+		s.botClient = slack.New(
+			s.BotToken,
+			slack.OptionHTTPClient(createHTTPClient()),
+		)
 	}
 
 	s.initialized = true
+
+	return nil
+}
+
+// GetWorkspaceChannels gets a list of all public channels in the workspace
+func (s *SlackIntegration) GetWorkspaceChannels(ctx context.Context) ([]SlackChannel, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Create a timeout context for the API call
+	channelsCtx, channelsCancel := context.WithTimeout(ctx, 20*time.Second)
+	defer channelsCancel()
+
+	// Get all public channels
+	params := &slack.GetConversationsParameters{
+		Types:           []string{"public_channel"},
+		ExcludeArchived: true,
+		Limit:           200,
+	}
+
+	slackChannels, cursor, err := s.client.GetConversationsContext(channelsCtx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get conversations: %w", err)
+	}
+
+	// Limit pagination to avoid timeouts
+	maxPages := 3
+	pageCount := 1
+
+	// Handle pagination if necessary
+	for cursor != "" && pageCount < maxPages {
+		// Add a delay between pagination requests
+		time.Sleep(200 * time.Millisecond)
+
+		// Create a new context for each pagination request
+		paginationCtx, paginationCancel := context.WithTimeout(ctx, 10*time.Second)
+
+		params.Cursor = cursor
+		moreChannels, nextCursor, err := s.client.GetConversationsContext(paginationCtx, params)
+		paginationCancel()
+
+		if err != nil {
+			break
+		}
+		slackChannels = append(slackChannels, moreChannels...)
+		cursor = nextCursor
+		pageCount++
+		if cursor == "" {
+			break
+		}
+	}
+
+	channels := make([]SlackChannel, 0, len(slackChannels))
+
+	// Limit the number of channels to process detailed info for
+	maxChannelsForInfo := 50
+	if len(slackChannels) > maxChannelsForInfo {
+		slackChannels = slackChannels[:maxChannelsForInfo]
+	}
+
+	for _, ch := range slackChannels {
+		// Add a small delay between API calls
+		time.Sleep(50 * time.Millisecond)
+
+		// Create a separate timeout context for each channel info call
+		infoCtx, infoCancel := context.WithTimeout(ctx, 5*time.Second)
+
+		// Get channel info for more details
+		info, err := s.client.GetConversationInfoContext(infoCtx, &slack.GetConversationInfoInput{
+			ChannelID:         ch.ID,
+			IncludeLocale:     true,
+			IncludeNumMembers: true,
+		})
+		infoCancel()
+
+		if err != nil {
+			// Even if we can't get detailed info, include the channel with basic details
+			channels = append(channels, SlackChannel{
+				ID:        ch.ID,
+				Name:      ch.Name,
+				IsPrivate: ch.IsPrivate,
+				IsMember:  ch.IsMember,
+				Topic:     ch.Topic.Value,
+				Purpose:   ch.Purpose.Value,
+			})
+			continue
+		}
+
+		createdAt := time.Unix(int64(info.Created), 0)
+
+		channels = append(channels, SlackChannel{
+			ID:           ch.ID,
+			Name:         ch.Name,
+			IsPrivate:    ch.IsPrivate,
+			IsMember:     ch.IsMember,
+			Topic:        ch.Topic.Value,
+			Purpose:      ch.Purpose.Value,
+			MemberCount:  info.NumMembers,
+			CreatedAt:    createdAt,
+			LastActivity: createdAt, // Would need additional API call to get this accurately
+			UnreadCount:  0,         // Would need additional API call to get this accurately
+		})
+	}
+
+	return channels, nil
+}
+
+// JoinChannel joins a channel
+func (s *SlackIntegration) JoinChannel(ctx context.Context, channelID string) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+
+	// Create a timeout context for the API call
+	joinCtx, joinCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer joinCancel()
+
+	// Join the channel
+	_, _, _, err := s.client.JoinConversationContext(joinCtx, channelID)
+	if err != nil {
+		return fmt.Errorf("failed to join channel: %w", err)
+	}
+
+	return nil
+}
+
+// LeaveChannel leaves a channel
+func (s *SlackIntegration) LeaveChannel(ctx context.Context, channelID string) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+
+	// Create a timeout context for the API call
+	leaveCtx, leaveCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer leaveCancel()
+
+	// Leave the channel
+	_, err := s.client.LeaveConversationContext(leaveCtx, channelID)
+	if err != nil {
+		return fmt.Errorf("failed to leave channel: %w", err)
+	}
+
+	return nil
+}
+
+// CreateChannel creates a new channel
+func (s *SlackIntegration) CreateChannel(ctx context.Context, name string, isPrivate bool) (string, error) {
+	if err := s.Validate(); err != nil {
+		return "", err
+	}
+
+	// Create a timeout context for the API call
+	createCtx, createCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer createCancel()
+
+	// Create the channel
+	channel, err := s.client.CreateConversationContext(createCtx, slack.CreateConversationParams{
+		ChannelName: name,
+		IsPrivate:   isPrivate,
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to create channel: %w", err)
+	}
+
+	return channel.ID, nil
+}
+
+// InviteToChannel invites a user to a channel
+func (s *SlackIntegration) InviteToChannel(ctx context.Context, channelID string, userID string) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+
+	// Create a timeout context for the API call
+	inviteCtx, inviteCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer inviteCancel()
+
+	// Invite the user
+	_, err := s.client.InviteUsersToConversationContext(inviteCtx, channelID, userID)
+	if err != nil {
+		return fmt.Errorf("failed to invite user to channel: %w", err)
+	}
+
+	return nil
+}
+
+// GetStarredItems fetches starred items for the user
+func (s *SlackIntegration) GetStarredItems(ctx context.Context) ([]SlackMessage, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Create a timeout context for the API call
+	_, starredCancel := context.WithTimeout(ctx, 15*time.Second)
+	defer starredCancel()
+
+	// Get starred items - the library doesn't have ListStarsParameters
+	// so we'll use the simpler method with a small limit
+	params := slack.NewStarsParameters()
+	params.Count = 20 // Limit the number of items
+
+	starredItems, _, err := s.client.GetStarred(params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list starred items: %w", err)
+	}
+
+	messages := make([]SlackMessage, 0)
+
+	// Limit the number of items to process
+	maxItems := 10
+	if len(starredItems) > maxItems {
+		starredItems = starredItems[:maxItems]
+	}
+
+	// Cache for channel and user info
+	channelInfoCache := make(map[string]*slack.Channel)
+	userInfoCache := make(map[string]*slack.User)
+
+	for _, item := range starredItems {
+		// We only care about messages
+		if item.Type != "message" {
+			continue
+		}
+
+		// Parse timestamp to time.Time
+		createdAt, err := parseTimestamp(item.Message.Timestamp)
+		if err != nil {
+			createdAt = time.Now() // Fallback
+		}
+
+		// Check if we have cached channel info
+		var channelInfo *slack.Channel
+		var ok bool
+
+		if channelInfo, ok = channelInfoCache[item.Channel]; !ok {
+			// Add a delay between API calls
+			time.Sleep(50 * time.Millisecond)
+
+			channelInfoCtx, channelInfoCancel := context.WithTimeout(ctx, 3*time.Second)
+			// Get channel info
+			channelInfo, err := s.client.GetConversationInfoContext(channelInfoCtx, &slack.GetConversationInfoInput{
+				ChannelID: item.Channel,
+			})
+			channelInfoCancel()
+
+			if err != nil {
+				continue
+			}
+
+			// Cache the channel info
+			channelInfoCache[item.Channel] = channelInfo
+		}
+
+		// Check if we have cached user info
+		var userInfo *slack.User
+
+		if userInfo, ok = userInfoCache[item.Message.User]; !ok {
+			// Add a delay between API calls
+			time.Sleep(50 * time.Millisecond)
+
+			userInfoCtx, userInfoCancel := context.WithTimeout(ctx, 3*time.Second)
+			// Get user info
+			userInfo, err := s.client.GetUserInfoContext(userInfoCtx, item.Message.User)
+			userInfoCancel()
+
+			if err != nil {
+				continue
+			}
+
+			// Cache the user info
+			userInfoCache[item.Message.User] = userInfo
+		}
+
+		messages = append(messages, SlackMessage{
+			ID:          item.Message.Timestamp,
+			Text:        item.Message.Text,
+			Channel:     item.Channel,
+			ChannelName: channelInfo.Name,
+			Timestamp:   item.Message.Timestamp,
+			CreatedAt:   createdAt,
+			User:        item.Message.User,
+			UserName:    userInfo.Name,
+			ThreadTS:    item.Message.ThreadTimestamp,
+			HasMention:  s.messageMentionsUser(item.Message.Text),
+			IsStarred:   true,
+		})
+	}
+
+	return messages, nil
+}
+
+// GetWorkspaceUsers gets a list of all users in the workspace
+func (s *SlackIntegration) GetWorkspaceUsers(ctx context.Context) ([]SlackUser, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Create a timeout context for the API call
+	usersCtx, usersCancel := context.WithTimeout(ctx, 15*time.Second)
+	defer usersCancel()
+
+	// Get all users
+	slackUsers, err := s.client.GetUsersContext(usersCtx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get users: %w", err)
+	}
+
+	// Limit the number of users to process
+	maxUsers := 100
+	if len(slackUsers) > maxUsers {
+		slackUsers = slackUsers[:maxUsers]
+	}
+
+	users := make([]SlackUser, 0, len(slackUsers))
+	for _, user := range slackUsers {
+		// Skip deleted users
+		if user.Deleted {
+			continue
+		}
+
+		users = append(users, SlackUser{
+			ID:       user.ID,
+			Name:     user.Name,
+			RealName: user.RealName,
+			Email:    user.Profile.Email,
+			Avatar:   user.Profile.Image192,
+			Status:   user.Profile.StatusText,
+			Presence: "unknown", // Would need separate API call for each user
+			IsBot:    user.IsBot,
+		})
+	}
+
+	return users, nil
+}
+
+// WatchForMessages starts a real-time messaging session to watch for new messages
+// This is a more advanced feature that would typically be implemented using WebSockets
+// with the Slack RTM API. This is just a stub for how it might be implemented.
+func (s *SlackIntegration) WatchForMessages(ctx context.Context, callbackFunc func(SlackMessage)) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+
+	// This would normally use the RTM API, but we're just showing the structure
+	rtm := s.client.NewRTM()
+	go rtm.ManageConnection()
+
+	// This is a simplified example of how you might process events
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				rtm.Disconnect()
+				return
+			case msg := <-rtm.IncomingEvents:
+				switch ev := msg.Data.(type) {
+				case *slack.MessageEvent:
+					// Convert to our message type
+					createdAt, _ := parseTimestamp(ev.Timestamp)
+
+					// Get channel info with timeout
+					channelInfoCtx, channelInfoCancel := context.WithTimeout(context.Background(), 5*time.Second)
+					channelInfo, err := s.client.GetConversationInfoContext(channelInfoCtx, &slack.GetConversationInfoInput{
+						ChannelID: ev.Channel,
+					})
+					channelInfoCancel()
+
+					if err != nil {
+						continue
+					}
+
+					// Get user info with timeout
+					userInfoCtx, userInfoCancel := context.WithTimeout(context.Background(), 5*time.Second)
+					userInfo, err := s.client.GetUserInfoContext(userInfoCtx, ev.User)
+					userInfoCancel()
+
+					if err != nil {
+						continue
+					}
+
+					message := SlackMessage{
+						ID:          ev.Timestamp,
+						Text:        ev.Text,
+						Channel:     ev.Channel,
+						ChannelName: channelInfo.Name,
+						Timestamp:   ev.Timestamp,
+						CreatedAt:   createdAt,
+						User:        ev.User,
+						UserName:    userInfo.Name,
+						ThreadTS:    ev.ThreadTimestamp,
+						HasMention:  s.messageMentionsUser(ev.Text),
+					}
+
+					callbackFunc(message)
+				}
+			}
+		}
+	}()
 
 	return nil
 }
@@ -182,9 +606,15 @@ func (s *SlackIntegration) GetNotifications(ctx context.Context) ([]SlackNotific
 		return nil, fmt.Errorf("failed to get user channels: %w", err)
 	}
 
+	// Limit the number of channels to process to avoid timeouts
+	maxChannels := 10
+	if len(channels) > maxChannels {
+		channels = channels[:maxChannels]
+	}
+
 	for _, channel := range channels {
 		if channel.UnreadCount > 0 {
-			// Get recent messages for this channel
+			// Get recent messages for this channel with a shorter time window
 			messages, err := s.GetChannelMessages(ctx, channel.ID, time.Now().Add(-24*time.Hour))
 			if err != nil {
 				continue
@@ -210,534 +640,6 @@ func (s *SlackIntegration) GetNotifications(ctx context.Context) ([]SlackNotific
 	return notifications, nil
 }
 
-// GetUserChannels fetches all channels where the user is a member
-func (s *SlackIntegration) GetUserChannels(ctx context.Context) ([]SlackChannel, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Get all channels (public and private) where the user is a member
-	params := &slack.GetConversationsParameters{
-		Types:           []string{"public_channel", "private_channel", "mpim", "im"},
-		ExcludeArchived: true,
-		Limit:           1000,
-	}
-
-	slackChannels, cursor, err := s.client.GetConversationsContext(ctx, params)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get conversations: %w", err)
-	}
-
-	// Handle pagination if necessary
-	for cursor != "" {
-		params.Cursor = cursor
-		moreChannels, nextCursor, err := s.client.GetConversationsContext(ctx, params)
-		if err != nil {
-			break
-		}
-		slackChannels = append(slackChannels, moreChannels...)
-		cursor = nextCursor
-		if cursor == "" {
-			break
-		}
-	}
-
-	channels := make([]SlackChannel, 0, len(slackChannels))
-	for _, ch := range slackChannels {
-		// Get channel info for more details
-		info, err := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
-			ChannelID:         ch.ID,
-			IncludeLocale:     true,
-			IncludeNumMembers: true,
-		})
-		if err != nil {
-			continue
-		}
-
-		// Get unread count
-		history, err := s.client.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
-			ChannelID: ch.ID,
-			Limit:     1,
-		})
-		if err != nil {
-			continue
-		}
-
-		lastActivity := time.Now()
-		if len(history.Messages) > 0 {
-			ts, err := parseTimestamp(history.Messages[0].Timestamp)
-			if err == nil {
-				lastActivity = ts
-			}
-		}
-
-		createdAt := time.Unix(int64(info.Created), 0)
-
-		channels = append(channels, SlackChannel{
-			ID:           ch.ID,
-			Name:         ch.Name,
-			IsPrivate:    ch.IsPrivate,
-			IsMember:     ch.IsMember,
-			Topic:        ch.Topic.Value,
-			Purpose:      ch.Purpose.Value,
-			MemberCount:  info.NumMembers,
-			CreatedAt:    createdAt,
-			LastActivity: lastActivity,
-			UnreadCount:  ch.UnreadCount,
-		})
-	}
-
-	return channels, nil
-}
-
-// GetChannelMessages fetches messages from a specific channel
-func (s *SlackIntegration) GetChannelMessages(ctx context.Context, channelID string, since time.Time) ([]SlackMessage, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Convert time to timestamp
-	oldest := fmt.Sprintf("%f", float64(since.Unix()))
-
-	// Get messages from the channel
-	params := &slack.GetConversationHistoryParameters{
-		ChannelID: channelID,
-		Oldest:    oldest,
-		Limit:     100,
-	}
-
-	history, err := s.client.GetConversationHistoryContext(ctx, params)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get conversation history: %w", err)
-	}
-
-	messages := make([]SlackMessage, 0, len(history.Messages))
-	for _, msg := range history.Messages {
-		// Skip messages that don't have a user (system messages)
-		if msg.User == "" {
-			continue
-		}
-
-		// Parse timestamp to time.Time
-		createdAt, err := parseTimestamp(msg.Timestamp)
-		if err != nil {
-			createdAt = time.Now() // Fallback
-		}
-
-		// Check if message has a mention of the current user
-		hasMention := s.messageMentionsUser(msg.Text)
-
-		// Get channel info
-		channelInfo, err := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
-			ChannelID: channelID,
-		})
-		if err != nil {
-			continue
-		}
-
-		// Get user info
-		userInfo, err := s.client.GetUserInfoContext(ctx, msg.User)
-		if err != nil {
-			continue
-		}
-
-		// Process attachments
-		attachments := make([]SlackAttachment, 0, len(msg.Attachments))
-		for i, att := range msg.Attachments {
-			attachment := SlackAttachment{
-				ID:       fmt.Sprintf("%s-%d", msg.Timestamp, i),
-				Title:    att.Title,
-				Text:     att.Text,
-				ImageURL: att.ImageURL,
-			}
-			attachments = append(attachments, attachment)
-		}
-
-		// Process reactions
-		reactions := make([]SlackReaction, 0)
-		if len(msg.Reactions) > 0 {
-			for _, reaction := range msg.Reactions {
-				reactions = append(reactions, SlackReaction{
-					Name:  reaction.Name,
-					Count: reaction.Count,
-					Users: reaction.Users,
-				})
-			}
-		}
-
-		messages = append(messages, SlackMessage{
-			ID:          msg.Timestamp, // Using timestamp as ID
-			Text:        msg.Text,
-			Channel:     channelID,
-			ChannelName: channelInfo.Name,
-			Timestamp:   msg.Timestamp,
-			CreatedAt:   createdAt,
-			User:        msg.User,
-			UserName:    userInfo.Name,
-			ThreadTS:    msg.ThreadTimestamp,
-			HasMention:  hasMention,
-			Attachments: attachments,
-			Reactions:   reactions,
-			IsStarred:   msg.IsStarred,
-		})
-	}
-
-	return messages, nil
-}
-
-// GetThreadMessages fetches all messages in a thread
-func (s *SlackIntegration) GetThreadMessages(ctx context.Context, channelID string, threadTS string) (*SlackThread, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Get parent message first
-	params := &slack.GetConversationHistoryParameters{
-		ChannelID: channelID,
-		Latest:    threadTS,
-		Limit:     1,
-		Inclusive: true,
-	}
-
-	history, err := s.client.GetConversationHistoryContext(ctx, params)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get parent message: %w", err)
-	}
-
-	if len(history.Messages) == 0 {
-		return nil, errors.New("parent message not found")
-	}
-
-	// Get thread replies
-	repliesParams := &slack.GetConversationRepliesParameters{
-		ChannelID: channelID,
-		Timestamp: threadTS,
-		Limit:     100,
-	}
-
-	replies, _, _, err := s.client.GetConversationRepliesContext(ctx, repliesParams)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get thread replies: %w", err)
-	}
-
-	// Convert the parent message
-	parentMsg := history.Messages[0]
-	createdAt, _ := parseTimestamp(parentMsg.Timestamp)
-
-	// Get channel info
-	channelInfo, _ := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
-		ChannelID: channelID,
-	})
-
-	// Get user info
-	userInfo, _ := s.client.GetUserInfoContext(ctx, parentMsg.User)
-
-	channelName := ""
-	if channelInfo != nil {
-		channelName = channelInfo.Name
-	}
-
-	userName := ""
-	if userInfo != nil {
-		userName = userInfo.Name
-	}
-
-	// Process parent message attachments
-	parentAttachments := make([]SlackAttachment, 0, len(parentMsg.Attachments))
-	for i, att := range parentMsg.Attachments {
-		attachment := SlackAttachment{
-			ID:       fmt.Sprintf("%s-%d", parentMsg.Timestamp, i),
-			Title:    att.Title,
-			Text:     att.Text,
-			ImageURL: att.ImageURL,
-		}
-		parentAttachments = append(parentAttachments, attachment)
-	}
-
-	// Process parent message reactions
-	parentReactions := make([]SlackReaction, 0)
-	for _, reaction := range parentMsg.Reactions {
-		parentReactions = append(parentReactions, SlackReaction{
-			Name:  reaction.Name,
-			Count: reaction.Count,
-			Users: reaction.Users,
-		})
-	}
-
-	parent := SlackMessage{
-		ID:          parentMsg.Timestamp,
-		Text:        parentMsg.Text,
-		Channel:     channelID,
-		ChannelName: channelName,
-		Timestamp:   parentMsg.Timestamp,
-		CreatedAt:   createdAt,
-		User:        parentMsg.User,
-		UserName:    userName,
-		HasMention:  s.messageMentionsUser(parentMsg.Text),
-		Attachments: parentAttachments,
-		Reactions:   parentReactions,
-		IsStarred:   parentMsg.IsStarred,
-	}
-
-	// Convert replies (skip the first one as it's the parent)
-	threadReplies := make([]SlackMessage, 0, len(replies)-1)
-	if len(replies) > 1 {
-		for i := 1; i < len(replies); i++ {
-			reply := replies[i]
-			replyCreatedAt, _ := parseTimestamp(reply.Timestamp)
-
-			// Get user info for reply
-			replyUserInfo, _ := s.client.GetUserInfoContext(ctx, reply.User)
-			replyUserName := ""
-			if replyUserInfo != nil {
-				replyUserName = replyUserInfo.Name
-			}
-
-			// Process reply attachments
-			replyAttachments := make([]SlackAttachment, 0, len(reply.Attachments))
-			for j, att := range reply.Attachments {
-				attachment := SlackAttachment{
-					ID:       fmt.Sprintf("%s-%d", reply.Timestamp, j),
-					Title:    att.Title,
-					Text:     att.Text,
-					ImageURL: att.ImageURL,
-				}
-				replyAttachments = append(replyAttachments, attachment)
-			}
-
-			// Process reply reactions
-			replyReactions := make([]SlackReaction, 0)
-			for _, reaction := range reply.Reactions {
-				replyReactions = append(replyReactions, SlackReaction{
-					Name:  reaction.Name,
-					Count: reaction.Count,
-					Users: reaction.Users,
-				})
-			}
-
-			threadReplies = append(threadReplies, SlackMessage{
-				ID:          reply.Timestamp,
-				Text:        reply.Text,
-				Channel:     channelID,
-				ChannelName: channelName,
-				Timestamp:   reply.Timestamp,
-				CreatedAt:   replyCreatedAt,
-				User:        reply.User,
-				UserName:    replyUserName,
-				ThreadTS:    reply.ThreadTimestamp,
-				HasMention:  s.messageMentionsUser(reply.Text),
-				Attachments: replyAttachments,
-				Reactions:   replyReactions,
-				IsStarred:   reply.IsStarred,
-			})
-		}
-	}
-
-	thread := &SlackThread{
-		ParentMessage: parent,
-		Replies:       threadReplies,
-		ReplyCount:    len(threadReplies),
-		UnreadCount:   0, // We'd need additional API calls to get this
-	}
-
-	return thread, nil
-}
-
-// GetUnreadMessages fetches all unread messages for the user
-func (s *SlackIntegration) GetUnreadMessages(ctx context.Context) ([]SlackMessage, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Get all channels with unread messages
-	channels, err := s.GetUserChannels(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user channels: %w", err)
-	}
-
-	var unreadMessages []SlackMessage
-	for _, channel := range channels {
-		if channel.UnreadCount > 0 {
-			// Get recent messages for this channel
-			messages, err := s.GetChannelMessages(ctx, channel.ID, time.Now().Add(-7*24*time.Hour))
-			if err != nil {
-				continue
-			}
-
-			// Add messages to the unread list
-			unreadMessages = append(unreadMessages, messages...)
-		}
-	}
-
-	return unreadMessages, nil
-}
-
-// GetMentions fetches all messages that mention the user
-func (s *SlackIntegration) GetMentions(ctx context.Context) ([]SlackMessage, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Get all channels
-	channels, err := s.GetUserChannels(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user channels: %w", err)
-	}
-
-	var mentions []SlackMessage
-	for _, channel := range channels {
-		// Get recent messages for this channel
-		messages, err := s.GetChannelMessages(ctx, channel.ID, time.Now().Add(-7*24*time.Hour))
-		if err != nil {
-			continue
-		}
-
-		// Filter for messages that mention the user
-		for _, msg := range messages {
-			if msg.HasMention {
-				mentions = append(mentions, msg)
-			}
-		}
-	}
-
-	return mentions, nil
-}
-
-// SearchMessages searches for messages matching a query
-func (s *SlackIntegration) SearchMessages(ctx context.Context, query string) ([]SlackMessage, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Use the search API to find messages
-	searchParams := &slack.SearchParameters{
-		Sort:          "timestamp",
-		SortDirection: "desc",
-		Count:         100,
-	}
-
-	searchResults, err := s.client.SearchMessagesContext(ctx, query, *searchParams)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search messages: %w", err)
-	}
-
-	messages := make([]SlackMessage, 0, len(searchResults.Matches))
-	for _, match := range searchResults.Matches {
-		createdAt, _ := parseTimestamp(match.Timestamp)
-
-		// Get channel info
-		channelInfo, err := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
-			ChannelID: match.Channel.ID,
-		})
-		if err != nil {
-			continue
-		}
-
-		// Get user info
-		userInfo, err := s.client.GetUserInfoContext(ctx, match.User)
-		if err != nil {
-			continue
-		}
-
-		messages = append(messages, SlackMessage{
-			ID:          match.Timestamp,
-			Text:        match.Text,
-			Channel:     match.Channel.ID,
-			ChannelName: channelInfo.Name,
-			Timestamp:   match.Timestamp,
-			CreatedAt:   createdAt,
-			User:        match.User,
-			UserName:    userInfo.Name,
-			ThreadTS:    "",
-			HasMention:  s.messageMentionsUser(match.Text),
-		})
-	}
-
-	return messages, nil
-}
-
-// GetUserInfo fetches information about a Slack user
-func (s *SlackIntegration) GetUserInfo(ctx context.Context, userID string) (*SlackUser, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	userInfo, err := s.client.GetUserInfoContext(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user info: %w", err)
-	}
-
-	presence, err := s.client.GetUserPresenceContext(ctx, userID)
-	if err != nil {
-		presence = &slack.UserPresence{
-			Presence: "unknown",
-		}
-	}
-
-	return &SlackUser{
-		ID:       userInfo.ID,
-		Name:     userInfo.Name,
-		RealName: userInfo.RealName,
-		Email:    userInfo.Profile.Email,
-		Avatar:   userInfo.Profile.Image192,
-		Status:   userInfo.Profile.StatusText,
-		Presence: presence.Presence,
-		IsBot:    userInfo.IsBot,
-	}, nil
-}
-
-// GetGroupAdditions fetches information about recent group/channel additions
-func (s *SlackIntegration) GetGroupAdditions(ctx context.Context, since time.Time) ([]SlackNotification, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Convert time to timestamp
-	oldest := fmt.Sprintf("%f", float64(since.Unix()))
-
-	// Get recent channel events with user_change events
-	channels, err := s.GetUserChannels(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user channels: %w", err)
-	}
-
-	var notifications []SlackNotification
-
-	for _, channel := range channels {
-		// Look for member_joined_channel events in the conversation history
-		params := &slack.GetConversationHistoryParameters{
-			ChannelID: channel.ID,
-			Oldest:    oldest,
-			Limit:     100,
-		}
-
-		history, err := s.client.GetConversationHistoryContext(ctx, params)
-		if err != nil {
-			continue
-		}
-
-		for _, msg := range history.Messages {
-			// Check for channel join messages
-			if msg.SubType == "channel_join" || msg.SubType == "group_join" {
-				createdAt, _ := parseTimestamp(msg.Timestamp)
-
-				notifications = append(notifications, SlackNotification{
-					ID:        msg.Timestamp,
-					Type:      "channel_join",
-					Channel:   channel.ID,
-					Timestamp: msg.Timestamp,
-					CreatedAt: createdAt,
-					User:      msg.User,
-					Text:      msg.Text,
-					Link:      fmt.Sprintf("https://slack.com/app_redirect?channel=%s&message_ts=%s", channel.ID, msg.Timestamp),
-				})
-			}
-		}
-	}
-
-	return notifications, nil
-}
-
 // GetContextInChat fetches context (surrounding messages) for a specific message
 func (s *SlackIntegration) GetContextInChat(ctx context.Context, channelID string, messageTS string, contextSize int) ([]SlackMessage, error) {
 	if err := s.Validate(); err != nil {
@@ -750,6 +652,15 @@ func (s *SlackIntegration) GetContextInChat(ctx context.Context, channelID strin
 		return nil, fmt.Errorf("failed to parse timestamp: %w", err)
 	}
 
+	// Limit context size to avoid excessive API calls
+	if contextSize > 10 {
+		contextSize = 10
+	}
+
+	// Create timeout contexts for API calls
+	beforeCtx, beforeCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer beforeCancel()
+
 	// Get messages from before the target message
 	beforeParams := &slack.GetConversationHistoryParameters{
 		ChannelID: channelID,
@@ -758,10 +669,16 @@ func (s *SlackIntegration) GetContextInChat(ctx context.Context, channelID strin
 		Inclusive: false,
 	}
 
-	beforeHistory, err := s.client.GetConversationHistoryContext(ctx, beforeParams)
+	beforeHistory, err := s.client.GetConversationHistoryContext(beforeCtx, beforeParams)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get conversation history before message: %w", err)
 	}
+
+	// Add a delay between API calls
+	time.Sleep(100 * time.Millisecond)
+
+	targetCtx, targetCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer targetCancel()
 
 	// Get the target message
 	targetParams := &slack.GetConversationHistoryParameters{
@@ -771,10 +688,16 @@ func (s *SlackIntegration) GetContextInChat(ctx context.Context, channelID strin
 		Inclusive: true,
 	}
 
-	targetHistory, err := s.client.GetConversationHistoryContext(ctx, targetParams)
+	targetHistory, err := s.client.GetConversationHistoryContext(targetCtx, targetParams)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get target message: %w", err)
 	}
+
+	// Add a delay between API calls
+	time.Sleep(100 * time.Millisecond)
+
+	afterCtx, afterCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer afterCancel()
 
 	// Get messages from after the target message
 	afterParams := &slack.GetConversationHistoryParameters{
@@ -784,7 +707,7 @@ func (s *SlackIntegration) GetContextInChat(ctx context.Context, channelID strin
 		Inclusive: false,
 	}
 
-	afterHistory, err := s.client.GetConversationHistoryContext(ctx, afterParams)
+	afterHistory, err := s.client.GetConversationHistoryContext(afterCtx, afterParams)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get conversation history after message: %w", err)
 	}
@@ -801,14 +724,20 @@ func (s *SlackIntegration) GetContextInChat(ctx context.Context, channelID strin
 	messages := make([]SlackMessage, 0, len(allMessages))
 
 	// Get channel info once
-	channelInfo, err := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
+	channelInfoCtx, channelInfoCancel := context.WithTimeout(ctx, 5*time.Second)
+	channelInfo, err := s.client.GetConversationInfoContext(channelInfoCtx, &slack.GetConversationInfoInput{
 		ChannelID: channelID,
 	})
+	channelInfoCancel()
+
 	if err != nil {
 		return nil, fmt.Errorf("failed to get channel info: %w", err)
 	}
 
 	channelName := channelInfo.Name
+
+	// Cache for user info to avoid repeated API calls
+	userInfoCache := make(map[string]*slack.User)
 
 	for _, msg := range allMessages {
 		// Skip messages that don't have a user (system messages)
@@ -822,10 +751,25 @@ func (s *SlackIntegration) GetContextInChat(ctx context.Context, channelID strin
 			createdAt = time.Now() // Fallback
 		}
 
-		// Get user info
-		userInfo, err := s.client.GetUserInfoContext(ctx, msg.User)
-		if err != nil {
-			continue
+		// Check if we already have user info cached
+		var userInfo *slack.User
+		var ok bool
+
+		if userInfo, ok = userInfoCache[msg.User]; !ok {
+			// Add a delay between user info API calls
+			time.Sleep(50 * time.Millisecond)
+
+			userInfoCtx, userInfoCancel := context.WithTimeout(ctx, 3*time.Second)
+			// Get user info
+			userInfo, err = s.client.GetUserInfoContext(userInfoCtx, msg.User)
+			userInfoCancel()
+
+			if err != nil {
+				continue
+			}
+
+			// Cache the user info
+			userInfoCache[msg.User] = userInfo
 		}
 
 		// Process attachments
@@ -908,6 +852,10 @@ func (s *SlackIntegration) SendMessage(ctx context.Context, channelID string, te
 		return "", err
 	}
 
+	// Create a timeout context for the API call
+	sendCtx, sendCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer sendCancel()
+
 	// Determine which client to use (bot client if available, otherwise user client)
 	client := s.client
 	if s.botClient != nil {
@@ -915,7 +863,7 @@ func (s *SlackIntegration) SendMessage(ctx context.Context, channelID string, te
 	}
 
 	// Send the message
-	_, timestamp, err := client.PostMessageContext(ctx, channelID,
+	_, timestamp, err := client.PostMessageContext(sendCtx, channelID,
 		slack.MsgOptionText(text, false))
 	if err != nil {
 		return "", fmt.Errorf("failed to send message: %w", err)
@@ -930,6 +878,10 @@ func (s *SlackIntegration) SendThreadReply(ctx context.Context, channelID string
 		return "", err
 	}
 
+	// Create a timeout context for the API call
+	replyCtx, replyCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer replyCancel()
+
 	// Determine which client to use (bot client if available, otherwise user client)
 	client := s.client
 	if s.botClient != nil {
@@ -937,7 +889,7 @@ func (s *SlackIntegration) SendThreadReply(ctx context.Context, channelID string
 	}
 
 	// Send the thread reply
-	_, timestamp, err := client.PostMessageContext(ctx, channelID,
+	_, timestamp, err := client.PostMessageContext(replyCtx, channelID,
 		slack.MsgOptionText(text, false),
 		slack.MsgOptionTS(threadTS))
 	if err != nil {
@@ -947,53 +899,18 @@ func (s *SlackIntegration) SendThreadReply(ctx context.Context, channelID string
 	return timestamp, nil
 }
 
-// UploadFile uploads a file to a Slack channel
-func (s *SlackIntegration) UploadFile(ctx context.Context, channelID string, filePath string, title string) (string, error) {
-	if err := s.Validate(); err != nil {
-		return "", err
-	}
-
-	// Determine which client to use (bot client if available, otherwise user client)
-	client := s.client
-	if s.botClient != nil {
-		client = s.botClient
-	}
-
-	// Upload the file using the v1 API which is more broadly compatible
-	params := slack.FileUploadParameters{
-		Channels: []string{channelID},
-		File:     filePath,
-		Title:    title,
-	}
-
-	file, err := client.UploadFileContext(ctx, params)
-	if err != nil {
-		// If v1 fails, try v2 with the correct parameters structure
-		v2params := slack.UploadFileV2Parameters{
-			Channel: channelID,
-			File:    filePath,
-			Title:   title,
-		}
-
-		fileV2, err := client.UploadFileV2Context(ctx, v2params)
-		if err != nil {
-			return "", fmt.Errorf("failed to upload file: %w", err)
-		}
-
-		return fileV2.ID, nil
-	}
-
-	return file.ID, nil
-}
-
 // AddReaction adds a reaction to a message
 func (s *SlackIntegration) AddReaction(ctx context.Context, channelID string, timestamp string, emoji string) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
 
+	// Create a timeout context for the API call
+	reactionCtx, reactionCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer reactionCancel()
+
 	// Add the reaction
-	err := s.client.AddReactionContext(ctx, emoji, slack.ItemRef{
+	err := s.client.AddReactionContext(reactionCtx, emoji, slack.ItemRef{
 		Channel:   channelID,
 		Timestamp: timestamp,
 	})
@@ -1010,14 +927,20 @@ func (s *SlackIntegration) GetUserStatus(ctx context.Context, userID string) (st
 		return "", "", err
 	}
 
+	// Create timeout contexts for API calls
+	userInfoCtx, userInfoCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer userInfoCancel()
+
 	// Get user info
-	userInfo, err := s.client.GetUserInfoContext(ctx, userID)
+	userInfo, err := s.client.GetUserInfoContext(userInfoCtx, userID)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to get user info: %w", err)
 	}
 
-	// Get user presence
-	presence, err := s.client.GetUserPresenceContext(ctx, userID)
+	presenceCtx, presenceCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer presenceCancel()
+
+	presence, err := s.client.GetUserPresenceContext(presenceCtx, userID)
 	if err != nil {
 		return userInfo.Profile.StatusText, "unknown", nil
 	}
@@ -1031,8 +954,12 @@ func (s *SlackIntegration) MarkMessageRead(ctx context.Context, channelID string
 		return err
 	}
 
+	// Create a timeout context for the API call
+	markReadCtx, markReadCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer markReadCancel()
+
 	// Mark the channel as read up to the specified message
-	err := s.client.MarkConversationContext(ctx, channelID, timestamp)
+	err := s.client.MarkConversationContext(markReadCtx, channelID, timestamp)
 	if err != nil {
 		return fmt.Errorf("failed to mark conversation as read: %w", err)
 	}
@@ -1040,186 +967,113 @@ func (s *SlackIntegration) MarkMessageRead(ctx context.Context, channelID string
 	return nil
 }
 
-// GetStarredItems fetches starred items for the user
-func (s *SlackIntegration) GetStarredItems(ctx context.Context) ([]SlackMessage, error) {
+// GetUserChannels fetches all channels where the user is a member
+func (s *SlackIntegration) GetUserChannels(ctx context.Context) ([]SlackChannel, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
 
-	// Get starred items - the library doesn't have ListStarsParameters
-	// so we'll use the simpler method
-	starredItems, _, err := s.client.GetStarred(slack.NewStarsParameters())
-	if err != nil {
-		return nil, fmt.Errorf("failed to list starred items: %w", err)
+	var channels []SlackChannel
+
+	// Instead of using conversations.list, use the more specific API endpoints
+	// for better compatibility with non-Enterprise Grid workspaces
+
+	// 1. Get public channels
+	publicChannels, err := s.getPublicChannels(ctx)
+	if err == nil {
+		channels = append(channels, publicChannels...)
 	}
 
-	messages := make([]SlackMessage, 0)
-	for _, item := range starredItems {
-		// We only care about messages
-		if item.Type != "message" {
-			continue
-		}
-
-		// Parse timestamp to time.Time
-		createdAt, err := parseTimestamp(item.Message.Timestamp)
-		if err != nil {
-			createdAt = time.Now() // Fallback
-		}
-
-		// Get channel info
-		channelInfo, err := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
-			ChannelID: item.Channel,
-		})
-		if err != nil {
-			continue
-		}
-
-		// Get user info
-		userInfo, err := s.client.GetUserInfoContext(ctx, item.Message.User)
-		if err != nil {
-			continue
-		}
-
-		messages = append(messages, SlackMessage{
-			ID:          item.Message.Timestamp,
-			Text:        item.Message.Text,
-			Channel:     item.Channel,
-			ChannelName: channelInfo.Name,
-			Timestamp:   item.Message.Timestamp,
-			CreatedAt:   createdAt,
-			User:        item.Message.User,
-			UserName:    userInfo.Name,
-			ThreadTS:    item.Message.ThreadTimestamp,
-			HasMention:  s.messageMentionsUser(item.Message.Text),
-			IsStarred:   true,
-		})
+	// 2. Get private channels
+	privateChannels, err := s.getPrivateChannels(ctx)
+	if err == nil {
+		channels = append(channels, privateChannels...)
 	}
 
-	return messages, nil
+	// 3. Get direct messages
+	directMessages, err := s.getDirectMessages(ctx)
+	if err == nil {
+		channels = append(channels, directMessages...)
+	}
+
+	// 4. Get group direct messages
+	groupDirectMessages, err := s.getGroupDirectMessages(ctx)
+	if err == nil {
+		channels = append(channels, groupDirectMessages...)
+	}
+
+	return channels, nil
 }
 
-// GetWorkspaceUsers gets a list of all users in the workspace
-func (s *SlackIntegration) GetWorkspaceUsers(ctx context.Context) ([]SlackUser, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Get all users
-	slackUsers, err := s.client.GetUsersContext(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get users: %w", err)
-	}
-
-	users := make([]SlackUser, 0, len(slackUsers))
-	for _, user := range slackUsers {
-		// Skip deleted users
-		if user.Deleted {
-			continue
-		}
-
-		users = append(users, SlackUser{
-			ID:       user.ID,
-			Name:     user.Name,
-			RealName: user.RealName,
-			Email:    user.Profile.Email,
-			Avatar:   user.Profile.Image192,
-			Status:   user.Profile.StatusText,
-			Presence: "unknown", // Would need separate API call for each user
-			IsBot:    user.IsBot,
-		})
-	}
-
-	return users, nil
-}
-
-// WatchForMessages starts a real-time messaging session to watch for new messages
-// This is a more advanced feature that would typically be implemented using WebSockets
-// with the Slack RTM API. This is just a stub for how it might be implemented.
-func (s *SlackIntegration) WatchForMessages(ctx context.Context, callbackFunc func(SlackMessage)) error {
-	if err := s.Validate(); err != nil {
-		return err
-	}
-
-	// This would normally use the RTM API, but we're just showing the structure
-	rtm := s.client.NewRTM()
-	go rtm.ManageConnection()
-
-	// This is a simplified example of how you might process events
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				rtm.Disconnect()
-				return
-			case msg := <-rtm.IncomingEvents:
-				switch ev := msg.Data.(type) {
-				case *slack.MessageEvent:
-					// Convert to our message type
-					createdAt, _ := parseTimestamp(ev.Timestamp)
-
-					// Get channel info
-					channelInfo, err := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
-						ChannelID: ev.Channel,
-					})
-					if err != nil {
-						continue
-					}
-
-					// Get user info
-					userInfo, err := s.client.GetUserInfoContext(ctx, ev.User)
-					if err != nil {
-						continue
-					}
-
-					message := SlackMessage{
-						ID:          ev.Timestamp,
-						Text:        ev.Text,
-						Channel:     ev.Channel,
-						ChannelName: channelInfo.Name,
-						Timestamp:   ev.Timestamp,
-						CreatedAt:   createdAt,
-						User:        ev.User,
-						UserName:    userInfo.Name,
-						ThreadTS:    ev.ThreadTimestamp,
-						HasMention:  s.messageMentionsUser(ev.Text),
-					}
-
-					callbackFunc(message)
-				}
-			}
-		}
-	}()
-
-	return nil
-}
-
-// GetWorkspaceChannels gets a list of all public channels in the workspace
-func (s *SlackIntegration) GetWorkspaceChannels(ctx context.Context) ([]SlackChannel, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Get all public channels
+// getPublicChannels fetches public channels
+func (s *SlackIntegration) getPublicChannels(ctx context.Context) ([]SlackChannel, error) {
 	params := &slack.GetConversationsParameters{
 		Types:           []string{"public_channel"},
 		ExcludeArchived: true,
-		Limit:           1000,
+		Limit:           200,
 	}
 
-	slackChannels, cursor, err := s.client.GetConversationsContext(ctx, params)
+	return s.fetchChannelsWithParams(ctx, params)
+}
+
+// getPrivateChannels fetches private channels
+func (s *SlackIntegration) getPrivateChannels(ctx context.Context) ([]SlackChannel, error) {
+	params := &slack.GetConversationsParameters{
+		Types:           []string{"private_channel"},
+		ExcludeArchived: true,
+		Limit:           200,
+	}
+
+	return s.fetchChannelsWithParams(ctx, params)
+}
+
+// getDirectMessages fetches direct messages
+func (s *SlackIntegration) getDirectMessages(ctx context.Context) ([]SlackChannel, error) {
+	params := &slack.GetConversationsParameters{
+		Types:           []string{"im"},
+		ExcludeArchived: true,
+		Limit:           200,
+	}
+
+	return s.fetchChannelsWithParams(ctx, params)
+}
+
+// getGroupDirectMessages fetches group direct messages
+func (s *SlackIntegration) getGroupDirectMessages(ctx context.Context) ([]SlackChannel, error) {
+	params := &slack.GetConversationsParameters{
+		Types:           []string{"mpim"},
+		ExcludeArchived: true,
+		Limit:           200,
+	}
+
+	return s.fetchChannelsWithParams(ctx, params)
+}
+
+// fetchChannelsWithParams fetches channels using the provided parameters
+func (s *SlackIntegration) fetchChannelsWithParams(ctx context.Context, params *slack.GetConversationsParameters) ([]SlackChannel, error) {
+	// Create a new timeout context to limit the time spent on this API call
+	ctxWithTimeout, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	slackChannels, cursor, err := s.client.GetConversationsContext(ctxWithTimeout, params)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get conversations: %w", err)
 	}
 
+	// Limit pagination to avoid timeouts
+	maxPages := 3
+	pageCount := 1
+
 	// Handle pagination if necessary
-	for cursor != "" {
+	for cursor != "" && pageCount < maxPages {
 		params.Cursor = cursor
-		moreChannels, nextCursor, err := s.client.GetConversationsContext(ctx, params)
+		moreChannels, nextCursor, err := s.client.GetConversationsContext(ctxWithTimeout, params)
 		if err != nil {
 			break
 		}
 		slackChannels = append(slackChannels, moreChannels...)
 		cursor = nextCursor
+		pageCount++
 		if cursor == "" {
 			break
 		}
@@ -1227,14 +1081,51 @@ func (s *SlackIntegration) GetWorkspaceChannels(ctx context.Context) ([]SlackCha
 
 	channels := make([]SlackChannel, 0, len(slackChannels))
 	for _, ch := range slackChannels {
+		// Add a short delay between API calls to avoid rate limiting
+		time.Sleep(50 * time.Millisecond)
+
 		// Get channel info for more details
-		info, err := s.client.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{
+		// Create a separate timeout context for each channel info call
+		infoCtx, infoCancel := context.WithTimeout(ctx, 5*time.Second)
+		info, err := s.client.GetConversationInfoContext(infoCtx, &slack.GetConversationInfoInput{
 			ChannelID:         ch.ID,
 			IncludeLocale:     true,
 			IncludeNumMembers: true,
 		})
+		infoCancel()
+
 		if err != nil {
+			// If we can't get the info, still add the channel with basic details
+			channels = append(channels, SlackChannel{
+				ID:           ch.ID,
+				Name:         ch.Name,
+				IsPrivate:    ch.IsPrivate,
+				IsMember:     ch.IsMember,
+				Topic:        ch.Topic.Value,
+				Purpose:      ch.Purpose.Value,
+				MemberCount:  0,
+				CreatedAt:    time.Now(),
+				LastActivity: time.Now(),
+				UnreadCount:  ch.UnreadCount,
+			})
 			continue
+		}
+
+		// Create a separate timeout context for history call
+		historyCtx, historyCancel := context.WithTimeout(ctx, 5*time.Second)
+		// Get unread count
+		history, err := s.client.GetConversationHistoryContext(historyCtx, &slack.GetConversationHistoryParameters{
+			ChannelID: ch.ID,
+			Limit:     1,
+		})
+		historyCancel()
+
+		lastActivity := time.Now()
+		if err == nil && len(history.Messages) > 0 {
+			ts, err := parseTimestamp(history.Messages[0].Timestamp)
+			if err == nil {
+				lastActivity = ts
+			}
 		}
 
 		createdAt := time.Unix(int64(info.Created), 0)
@@ -1248,72 +1139,597 @@ func (s *SlackIntegration) GetWorkspaceChannels(ctx context.Context) ([]SlackCha
 			Purpose:      ch.Purpose.Value,
 			MemberCount:  info.NumMembers,
 			CreatedAt:    createdAt,
-			LastActivity: createdAt, // Would need additional API call to get this accurately
-			UnreadCount:  0,         // Would need additional API call to get this accurately
+			LastActivity: lastActivity,
+			UnreadCount:  ch.UnreadCount,
 		})
 	}
 
 	return channels, nil
 }
 
-// JoinChannel joins a channel
-func (s *SlackIntegration) JoinChannel(ctx context.Context, channelID string) error {
+// GetChannelMessages fetches messages from a specific channel
+func (s *SlackIntegration) GetChannelMessages(ctx context.Context, channelID string, since time.Time) ([]SlackMessage, error) {
 	if err := s.Validate(); err != nil {
-		return err
+		return nil, err
 	}
 
-	// Join the channel
-	_, _, _, err := s.client.JoinConversationContext(ctx, channelID)
+	// Convert time to timestamp
+	oldest := fmt.Sprintf("%f", float64(since.Unix()))
+
+	// Create a timeout context for the main API call
+	ctxWithTimeout, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	// Get messages from the channel with a smaller limit to avoid timeouts
+	params := &slack.GetConversationHistoryParameters{
+		ChannelID: channelID,
+		Oldest:    oldest,
+		Limit:     50, // Reduced from 100
+	}
+
+	history, err := s.client.GetConversationHistoryContext(ctxWithTimeout, params)
 	if err != nil {
-		return fmt.Errorf("failed to join channel: %w", err)
+		return nil, fmt.Errorf("failed to get conversation history: %w", err)
 	}
 
-	return nil
-}
+	messages := make([]SlackMessage, 0, len(history.Messages))
 
-// LeaveChannel leaves a channel
-func (s *SlackIntegration) LeaveChannel(ctx context.Context, channelID string) error {
-	if err := s.Validate(); err != nil {
-		return err
-	}
-
-	// Leave the channel
-	_, err := s.client.LeaveConversationContext(ctx, channelID)
-	if err != nil {
-		return fmt.Errorf("failed to leave channel: %w", err)
-	}
-
-	return nil
-}
-
-// CreateChannel creates a new channel
-func (s *SlackIntegration) CreateChannel(ctx context.Context, name string, isPrivate bool) (string, error) {
-	if err := s.Validate(); err != nil {
-		return "", err
-	}
-	// Create the channel
-	channel, err := s.client.CreateConversationContext(ctx, slack.CreateConversationParams{
-		ChannelName: name,
-		IsPrivate:   isPrivate,
+	// Get channel info once to reuse
+	channelInfoCtx, channelInfoCancel := context.WithTimeout(ctx, 5*time.Second)
+	channelInfo, channelErr := s.client.GetConversationInfoContext(channelInfoCtx, &slack.GetConversationInfoInput{
+		ChannelID: channelID,
 	})
-	if err != nil {
-		return "", fmt.Errorf("failed to create channel: %w", err)
+	channelInfoCancel()
+
+	channelName := ""
+	if channelErr == nil {
+		channelName = channelInfo.Name
 	}
 
-	return channel.ID, nil
+	// Process a limited number of messages to avoid timeouts
+	maxMessagesToProcess := 20
+	if len(history.Messages) > maxMessagesToProcess {
+		history.Messages = history.Messages[:maxMessagesToProcess]
+	}
+
+	for _, msg := range history.Messages {
+		// Skip messages that don't have a user (system messages)
+		if msg.User == "" {
+			continue
+		}
+
+		// Parse timestamp to time.Time
+		createdAt, err := parseTimestamp(msg.Timestamp)
+		if err != nil {
+			createdAt = time.Now() // Fallback
+		}
+
+		// Check if message has a mention of the current user
+		hasMention := s.messageMentionsUser(msg.Text)
+
+		// Use cached channel name if available
+		userNameToUse := "unknown"
+
+		// Add a small delay between user info calls to avoid rate limiting
+		time.Sleep(50 * time.Millisecond)
+
+		// Create a separate timeout context for user info call
+		userInfoCtx, userInfoCancel := context.WithTimeout(ctx, 3*time.Second)
+		// Get user info
+		userInfo, err := s.client.GetUserInfoContext(userInfoCtx, msg.User)
+		userInfoCancel()
+
+		if err == nil {
+			userNameToUse = userInfo.Name
+		}
+
+		// Process attachments
+		attachments := make([]SlackAttachment, 0, len(msg.Attachments))
+		for i, att := range msg.Attachments {
+			attachment := SlackAttachment{
+				ID:       fmt.Sprintf("%s-%d", msg.Timestamp, i),
+				Title:    att.Title,
+				Text:     att.Text,
+				ImageURL: att.ImageURL,
+			}
+			attachments = append(attachments, attachment)
+		}
+
+		// Process reactions
+		reactions := make([]SlackReaction, 0)
+		if len(msg.Reactions) > 0 {
+			for _, reaction := range msg.Reactions {
+				reactions = append(reactions, SlackReaction{
+					Name:  reaction.Name,
+					Count: reaction.Count,
+					Users: reaction.Users,
+				})
+			}
+		}
+
+		messages = append(messages, SlackMessage{
+			ID:          msg.Timestamp, // Using timestamp as ID
+			Text:        msg.Text,
+			Channel:     channelID,
+			ChannelName: channelName,
+			Timestamp:   msg.Timestamp,
+			CreatedAt:   createdAt,
+			User:        msg.User,
+			UserName:    userNameToUse,
+			ThreadTS:    msg.ThreadTimestamp,
+			HasMention:  hasMention,
+			Attachments: attachments,
+			Reactions:   reactions,
+			IsStarred:   msg.IsStarred,
+		})
+	}
+
+	return messages, nil
 }
 
-// InviteToChannel invites a user to a channel
-func (s *SlackIntegration) InviteToChannel(ctx context.Context, channelID string, userID string) error {
+// GetUserInfo fetches information about a Slack user
+func (s *SlackIntegration) GetUserInfo(ctx context.Context, userID string) (*SlackUser, error) {
 	if err := s.Validate(); err != nil {
-		return err
+		return nil, err
 	}
 
-	// Invite the user
-	_, err := s.client.InviteUsersToConversationContext(ctx, channelID, userID)
+	// Create timeout contexts for API calls
+	userInfoCtx, userInfoCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer userInfoCancel()
+
+	userInfo, err := s.client.GetUserInfoContext(userInfoCtx, userID)
 	if err != nil {
-		return fmt.Errorf("failed to invite user to channel: %w", err)
+		return nil, fmt.Errorf("failed to get user info: %w", err)
 	}
 
-	return nil
+	presenceCtx, presenceCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer presenceCancel()
+
+	presence, err := s.client.GetUserPresenceContext(presenceCtx, userID)
+	if err != nil {
+		presence = &slack.UserPresence{
+			Presence: "unknown",
+		}
+	}
+
+	return &SlackUser{
+		ID:       userInfo.ID,
+		Name:     userInfo.Name,
+		RealName: userInfo.RealName,
+		Email:    userInfo.Profile.Email,
+		Avatar:   userInfo.Profile.Image192,
+		Status:   userInfo.Profile.StatusText,
+		Presence: presence.Presence,
+		IsBot:    userInfo.IsBot,
+	}, nil
+}
+
+// GetGroupAdditions fetches information about recent group/channel additions
+func (s *SlackIntegration) GetGroupAdditions(ctx context.Context, since time.Time) ([]SlackNotification, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Convert time to timestamp
+	oldest := fmt.Sprintf("%f", float64(since.Unix()))
+
+	// Get recent channel events with user_change events
+	channelsCtx, channelsCancel := context.WithTimeout(ctx, 15*time.Second)
+	channels, err := s.GetUserChannels(channelsCtx)
+	channelsCancel()
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user channels: %w", err)
+	}
+
+	// Limit the number of channels to process
+	maxChannels := 5
+	if len(channels) > maxChannels {
+		channels = channels[:maxChannels]
+	}
+
+	var notifications []SlackNotification
+
+	for _, channel := range channels {
+		// Add a delay between channel processing
+		time.Sleep(100 * time.Millisecond)
+
+		// Create a timeout context for each channel history call
+		historyCtx, historyCancel := context.WithTimeout(ctx, 5*time.Second)
+
+		// Look for member_joined_channel events in the conversation history
+		params := &slack.GetConversationHistoryParameters{
+			ChannelID: channel.ID,
+			Oldest:    oldest,
+			Limit:     20, // Reduced from 100
+		}
+
+		history, err := s.client.GetConversationHistoryContext(historyCtx, params)
+		historyCancel()
+
+		if err != nil {
+			continue
+		}
+
+		for _, msg := range history.Messages {
+			// Check for channel join messages
+			if msg.SubType == "channel_join" || msg.SubType == "group_join" {
+				createdAt, _ := parseTimestamp(msg.Timestamp)
+
+				notifications = append(notifications, SlackNotification{
+					ID:        msg.Timestamp,
+					Type:      "channel_join",
+					Channel:   channel.ID,
+					Timestamp: msg.Timestamp,
+					CreatedAt: createdAt,
+					User:      msg.User,
+					Text:      msg.Text,
+					Link:      fmt.Sprintf("https://slack.com/app_redirect?channel=%s&message_ts=%s", channel.ID, msg.Timestamp),
+				})
+			}
+		}
+	}
+
+	return notifications, nil
+}
+
+// GetThreadMessages fetches all messages in a thread
+func (s *SlackIntegration) GetThreadMessages(ctx context.Context, channelID string, threadTS string) (*SlackThread, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Create timeout contexts for the API calls
+	parentCtx, parentCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer parentCancel()
+
+	// Get parent message first
+	params := &slack.GetConversationHistoryParameters{
+		ChannelID: channelID,
+		Latest:    threadTS,
+		Limit:     1,
+		Inclusive: true,
+	}
+
+	history, err := s.client.GetConversationHistoryContext(parentCtx, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get parent message: %w", err)
+	}
+
+	if len(history.Messages) == 0 {
+		return nil, errors.New("parent message not found")
+	}
+
+	// Create timeout context for replies API call
+	repliesCtx, repliesCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer repliesCancel()
+
+	// Get thread replies with a smaller limit
+	repliesParams := &slack.GetConversationRepliesParameters{
+		ChannelID: channelID,
+		Timestamp: threadTS,
+		Limit:     50, // Reduced from 100
+	}
+
+	replies, _, _, err := s.client.GetConversationRepliesContext(repliesCtx, repliesParams)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get thread replies: %w", err)
+	}
+
+	// Convert the parent message
+	parentMsg := history.Messages[0]
+	createdAt, _ := parseTimestamp(parentMsg.Timestamp)
+
+	// Get channel info once to reuse
+	channelInfoCtx, channelInfoCancel := context.WithTimeout(ctx, 5*time.Second)
+	channelInfo, _ := s.client.GetConversationInfoContext(channelInfoCtx, &slack.GetConversationInfoInput{
+		ChannelID: channelID,
+	})
+	channelInfoCancel()
+
+	channelName := ""
+	if channelInfo != nil {
+		channelName = channelInfo.Name
+	}
+
+	userInfoCtx, userInfoCancel := context.WithTimeout(ctx, 5*time.Second)
+	// Get user info
+	userInfo, _ := s.client.GetUserInfoContext(userInfoCtx, parentMsg.User)
+	userInfoCancel()
+
+	userName := ""
+	if userInfo != nil {
+		userName = userInfo.Name
+	}
+
+	// Process parent message attachments
+	parentAttachments := make([]SlackAttachment, 0, len(parentMsg.Attachments))
+	for i, att := range parentMsg.Attachments {
+		attachment := SlackAttachment{
+			ID:       fmt.Sprintf("%s-%d", parentMsg.Timestamp, i),
+			Title:    att.Title,
+			Text:     att.Text,
+			ImageURL: att.ImageURL,
+		}
+		parentAttachments = append(parentAttachments, attachment)
+	}
+
+	// Process parent message reactions
+	parentReactions := make([]SlackReaction, 0)
+	for _, reaction := range parentMsg.Reactions {
+		parentReactions = append(parentReactions, SlackReaction{
+			Name:  reaction.Name,
+			Count: reaction.Count,
+			Users: reaction.Users,
+		})
+	}
+
+	parent := SlackMessage{
+		ID:          parentMsg.Timestamp,
+		Text:        parentMsg.Text,
+		Channel:     channelID,
+		ChannelName: channelName,
+		Timestamp:   parentMsg.Timestamp,
+		CreatedAt:   createdAt,
+		User:        parentMsg.User,
+		UserName:    userName,
+		HasMention:  s.messageMentionsUser(parentMsg.Text),
+		Attachments: parentAttachments,
+		Reactions:   parentReactions,
+		IsStarred:   parentMsg.IsStarred,
+	}
+
+	// Limit the number of replies to process
+	maxReplies := 20
+	if len(replies) > maxReplies+1 { // +1 because first item is the parent
+		replies = replies[:maxReplies+1]
+	}
+
+	// Convert replies (skip the first one as it's the parent)
+	threadReplies := make([]SlackMessage, 0, len(replies)-1)
+	if len(replies) > 1 {
+		for i := 1; i < len(replies); i++ {
+			reply := replies[i]
+			replyCreatedAt, _ := parseTimestamp(reply.Timestamp)
+
+			// Add a small delay between user info calls
+			time.Sleep(50 * time.Millisecond)
+
+			replyUserInfoCtx, replyUserInfoCancel := context.WithTimeout(ctx, 3*time.Second)
+			// Get user info for reply
+			replyUserInfo, _ := s.client.GetUserInfoContext(replyUserInfoCtx, reply.User)
+			replyUserInfoCancel()
+
+			replyUserName := ""
+			if replyUserInfo != nil {
+				replyUserName = replyUserInfo.Name
+			}
+
+			// Process reply attachments
+			replyAttachments := make([]SlackAttachment, 0, len(reply.Attachments))
+			for j, att := range reply.Attachments {
+				attachment := SlackAttachment{
+					ID:       fmt.Sprintf("%s-%d", reply.Timestamp, j),
+					Title:    att.Title,
+					Text:     att.Text,
+					ImageURL: att.ImageURL,
+				}
+				replyAttachments = append(replyAttachments, attachment)
+			}
+
+			// Process reply reactions
+			replyReactions := make([]SlackReaction, 0)
+			for _, reaction := range reply.Reactions {
+				replyReactions = append(replyReactions, SlackReaction{
+					Name:  reaction.Name,
+					Count: reaction.Count,
+					Users: reaction.Users,
+				})
+			}
+
+			threadReplies = append(threadReplies, SlackMessage{
+				ID:          reply.Timestamp,
+				Text:        reply.Text,
+				Channel:     channelID,
+				ChannelName: channelName,
+				Timestamp:   reply.Timestamp,
+				CreatedAt:   replyCreatedAt,
+				User:        reply.User,
+				UserName:    replyUserName,
+				ThreadTS:    reply.ThreadTimestamp,
+				HasMention:  s.messageMentionsUser(reply.Text),
+				Attachments: replyAttachments,
+				Reactions:   replyReactions,
+				IsStarred:   reply.IsStarred,
+			})
+		}
+	}
+
+	thread := &SlackThread{
+		ParentMessage: parent,
+		Replies:       threadReplies,
+		ReplyCount:    len(threadReplies),
+		UnreadCount:   0, // We'd need additional API calls to get this
+	}
+
+	return thread, nil
+}
+
+// GetUnreadMessages fetches all unread messages for the user
+func (s *SlackIntegration) GetUnreadMessages(ctx context.Context) ([]SlackMessage, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Get all channels with unread messages
+	channels, err := s.GetUserChannels(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user channels: %w", err)
+	}
+
+	// Limit the number of channels to process
+	maxChannels := 10
+	if len(channels) > maxChannels {
+		channels = channels[:maxChannels]
+	}
+
+	var unreadMessages []SlackMessage
+	for _, channel := range channels {
+		if channel.UnreadCount > 0 {
+			// Add a delay between channel processing to avoid rate limiting
+			time.Sleep(100 * time.Millisecond)
+
+			// Create a separate timeout context for each channel
+			channelCtx, channelCancel := context.WithTimeout(ctx, 8*time.Second)
+
+			// Get recent messages for this channel with a shorter time window
+			messages, err := s.GetChannelMessages(channelCtx, channel.ID, time.Now().Add(-3*24*time.Hour))
+			channelCancel()
+
+			if err != nil {
+				continue
+			}
+
+			// Add messages to the unread list
+			unreadMessages = append(unreadMessages, messages...)
+
+			// Limit the total number of unread messages to avoid processing too many
+			if len(unreadMessages) > 50 {
+				break
+			}
+		}
+	}
+
+	return unreadMessages, nil
+}
+
+// GetMentions fetches all messages that mention the user
+func (s *SlackIntegration) GetMentions(ctx context.Context) ([]SlackMessage, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Get all channels, but use a timeout context
+	channelsCtx, channelsCancel := context.WithTimeout(ctx, 20*time.Second)
+	channels, err := s.GetUserChannels(channelsCtx)
+	channelsCancel()
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user channels: %w", err)
+	}
+
+	// Limit the number of channels to process
+	maxChannels := 5
+	if len(channels) > maxChannels {
+		channels = channels[:maxChannels]
+	}
+
+	var mentions []SlackMessage
+	for _, channel := range channels {
+		// Add a delay between channel processing
+		time.Sleep(200 * time.Millisecond)
+
+		// Create a separate timeout context for each channel
+		channelCtx, channelCancel := context.WithTimeout(ctx, 5*time.Second)
+
+		// Get recent messages for this channel (with a shorter time window)
+		messages, err := s.GetChannelMessages(channelCtx, channel.ID, time.Now().Add(-3*24*time.Hour))
+		channelCancel()
+
+		if err != nil {
+			continue
+		}
+
+		// Filter for messages that mention the user
+		for _, msg := range messages {
+			if msg.HasMention {
+				mentions = append(mentions, msg)
+			}
+		}
+
+		// Limit the total number of mentions to avoid processing too many
+		if len(mentions) > 20 {
+			break
+		}
+	}
+
+	return mentions, nil
+}
+
+// SearchMessages searches for messages matching a query
+func (s *SlackIntegration) SearchMessages(ctx context.Context, query string) ([]SlackMessage, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Create a timeout context for the search API call
+	searchCtx, searchCancel := context.WithTimeout(ctx, 15*time.Second)
+	defer searchCancel()
+
+	// Use the search API to find messages with a smaller count
+	searchParams := &slack.SearchParameters{
+		Sort:          "timestamp",
+		SortDirection: "desc",
+		Count:         20, // Reduced from 100
+	}
+
+	searchResults, err := s.client.SearchMessagesContext(searchCtx, query, *searchParams)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search messages: %w", err)
+	}
+
+	// Limit the number of matches to process
+	maxMatches := 10
+	if len(searchResults.Matches) > maxMatches {
+		searchResults.Matches = searchResults.Matches[:maxMatches]
+	}
+
+	messages := make([]SlackMessage, 0, len(searchResults.Matches))
+
+	// Process each match with individual timeout contexts
+	for _, match := range searchResults.Matches {
+		createdAt, _ := parseTimestamp(match.Timestamp)
+
+		// Add a small delay between API calls
+		time.Sleep(100 * time.Millisecond)
+
+		// Create timeout contexts for channel and user info
+		channelInfoCtx, channelInfoCancel := context.WithTimeout(ctx, 5*time.Second)
+		// Get channel info
+		channelInfo, err := s.client.GetConversationInfoContext(channelInfoCtx, &slack.GetConversationInfoInput{
+			ChannelID: match.Channel.ID,
+		})
+		channelInfoCancel()
+
+		if err != nil {
+			continue
+		}
+
+		// Add a small delay between API calls
+		time.Sleep(100 * time.Millisecond)
+
+		userInfoCtx, userInfoCancel := context.WithTimeout(ctx, 5*time.Second)
+		// Get user info
+		userInfo, err := s.client.GetUserInfoContext(userInfoCtx, match.User)
+		userInfoCancel()
+
+		if err != nil {
+			continue
+		}
+
+		messages = append(messages, SlackMessage{
+			ID:          match.Timestamp,
+			Text:        match.Text,
+			Channel:     match.Channel.ID,
+			ChannelName: channelInfo.Name,
+			Timestamp:   match.Timestamp,
+			CreatedAt:   createdAt,
+			User:        match.User,
+			UserName:    userInfo.Name,
+			ThreadTS:    "",
+			HasMention:  s.messageMentionsUser(match.Text),
+		})
+	}
+
+	return messages, nil
 }
