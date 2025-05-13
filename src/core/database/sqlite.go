@@ -5,15 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/JoseRodrigues443/caravela-ai/src/core/crypto"
 )
 
 // SQLiteStore implements the DataStore interface using SQLite
 type SQLiteStore struct {
-	db *sql.DB
+	db        *sql.DB
+	encryptor *crypto.Encryptor
 }
 
 // NewSQLiteStore creates a new SQLite data store
-func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
+func NewSQLiteStore(dbPath string, masterPassword string) (*SQLiteStore, error) {
 	db, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
@@ -23,7 +26,15 @@ func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	store := &SQLiteStore{db: db}
+	encryptor, err := crypto.NewEncryptor(masterPassword)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create encryptor: %w", err)
+	}
+
+	store := &SQLiteStore{
+		db:        db,
+		encryptor: encryptor,
+	}
 	if err := store.initialize(); err != nil {
 		return nil, err
 	}
@@ -174,13 +185,22 @@ func (s *SQLiteStore) GetCredentialsByUserID(userID int64) ([]Credential, error)
 	var credentials []Credential
 	for rows.Next() {
 		var cred Credential
+		var encryptedData string
 		err := rows.Scan(
 			&cred.ID, &cred.UserID, &cred.ServiceName,
-			&cred.KeyID, &cred.SecretData, &cred.CreatedAt, &cred.UpdatedAt,
+			&cred.KeyID, &encryptedData, &cred.CreatedAt, &cred.UpdatedAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan credential row: %w", err)
 		}
+
+		// Decrypt the secret data
+		decryptedData, err := s.encryptor.DecryptString(encryptedData)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decrypt credential data: %w", err)
+		}
+		cred.SecretData = []byte(decryptedData)
+
 		credentials = append(credentials, cred)
 	}
 
@@ -197,9 +217,10 @@ func (s *SQLiteStore) GetCredentialByID(id int64) (*Credential, error) {
 	row := s.db.QueryRow(query, id)
 
 	var cred Credential
+	var encryptedData string
 	err := row.Scan(
 		&cred.ID, &cred.UserID, &cred.ServiceName,
-		&cred.KeyID, &cred.SecretData, &cred.CreatedAt, &cred.UpdatedAt,
+		&cred.KeyID, &encryptedData, &cred.CreatedAt, &cred.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -207,6 +228,13 @@ func (s *SQLiteStore) GetCredentialByID(id int64) (*Credential, error) {
 		}
 		return nil, fmt.Errorf("failed to get credential: %w", err)
 	}
+
+	// Decrypt the secret data
+	decryptedData, err := s.encryptor.DecryptString(encryptedData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decrypt credential data: %w", err)
+	}
+	cred.SecretData = []byte(decryptedData)
 
 	return &cred, nil
 }
@@ -216,11 +244,17 @@ func (s *SQLiteStore) CreateCredential(cred *Credential) error {
 	cred.CreatedAt = now
 	cred.UpdatedAt = now
 
+	// Encrypt the secret data
+	encryptedData, err := s.encryptor.EncryptString(string(cred.SecretData))
+	if err != nil {
+		return fmt.Errorf("failed to encrypt credential data: %w", err)
+	}
+
 	query := `INSERT INTO credentials (user_id, service_name, key_id, secret_data, created_at, updated_at) 
 				VALUES (?, ?, ?, ?, ?, ?)`
 	result, err := s.db.Exec(
 		query,
-		cred.UserID, cred.ServiceName, cred.KeyID, cred.SecretData, cred.CreatedAt, cred.UpdatedAt,
+		cred.UserID, cred.ServiceName, cred.KeyID, encryptedData, cred.CreatedAt, cred.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create credential: %w", err)
@@ -238,10 +272,16 @@ func (s *SQLiteStore) CreateCredential(cred *Credential) error {
 func (s *SQLiteStore) UpdateCredential(cred *Credential) error {
 	cred.UpdatedAt = time.Now()
 
+	// Encrypt the secret data
+	encryptedData, err := s.encryptor.EncryptString(string(cred.SecretData))
+	if err != nil {
+		return fmt.Errorf("failed to encrypt credential data: %w", err)
+	}
+
 	query := `UPDATE credentials SET service_name = ?, key_id = ?, secret_data = ?, updated_at = ? WHERE id = ?`
-	_, err := s.db.Exec(
+	_, err = s.db.Exec(
 		query,
-		cred.ServiceName, cred.KeyID, cred.SecretData, cred.UpdatedAt, cred.ID,
+		cred.ServiceName, cred.KeyID, encryptedData, cred.UpdatedAt, cred.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update credential: %w", err)
