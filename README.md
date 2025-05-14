@@ -41,3 +41,33 @@ project-root/
     └── config.yaml        # Application configuration
 
 ```# test
+
+## Development Setup
+
+### Git Hooks
+
+This repository uses Git hooks to ensure code quality and consistency. The hooks are automatically installed when you run:
+
+```bash
+make deps
+```
+
+Or you can set them up separately with:
+
+```bash
+make setup
+```
+
+The following hooks will be installed:
+- **pre-commit**: Runs before each commit to ensure code quality
+  - Enforces branch naming conventions
+  - Checks commit size
+  - Runs code formatters and linters
+  - Runs tests
+  - Checks for sensitive data
+  - And more...
+
+If you need to bypass the hooks in exceptional cases, you can use:
+```bash
+git commit --no-verify
+```

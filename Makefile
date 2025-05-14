@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev fmt
+.PHONY: all build run test clean lint deps dev-tools dev fmt setup
 
 # Default target
 all: deps build
@@ -48,9 +48,15 @@ fmt:
 	$(GO) fmt ./...
 
 # Install required development dependencies
-deps:
+deps: setup
 	$(GO) mod download
 	$(GO) get -u github.com/machinebox/graphql
+
+# Setup development environment
+setup: dev-tools
+	@echo "Setting up Git hooks..."
+	@chmod +x scripts/setup-hooks.sh
+	@./scripts/setup-hooks.sh
 
 # Install developer tools
 dev-tools:
@@ -92,6 +98,7 @@ help:
 	@echo "  lint        Run linters"
 	@echo "  fmt         Format code"
 	@echo "  deps        Install dependencies"
+	@echo "  setup       Setup development environment (including Git hooks)"
 	@echo "  dev         Start development environment"
 	@echo "  db-migrate  Run database migrations"
 	@echo "  docs        Generate documentation"
