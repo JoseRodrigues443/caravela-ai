@@ -14,6 +14,7 @@ import (
 type SQLiteStore struct {
 	db        *sql.DB
 	encryptor *crypto.Encryptor
+	store     *Store
 }
 
 // NewSQLiteStore creates a new SQLite data store
@@ -32,15 +33,16 @@ func NewSQLiteStore(dbPath string, masterPassword string) (*SQLiteStore, error) 
 		return nil, fmt.Errorf("failed to create encryptor: %w", err)
 	}
 
-	store := &SQLiteStore{
-		db:        db,
-		encryptor: encryptor,
-	}
-	if err := store.initialize(); err != nil {
-		return nil, err
+	store, err := NewStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create store: %w", err)
 	}
 
-	return store, nil
+	return &SQLiteStore{
+		db:        db,
+		encryptor: encryptor,
+		store:     store,
+	}, nil
 }
 
 // Close closes the database connection
@@ -48,57 +50,9 @@ func (s *SQLiteStore) Close() error {
 	return s.db.Close()
 }
 
-// initialize creates the necessary tables if they don't exist
-func (s *SQLiteStore) initialize() error {
-	// Create users table
-	_, err := s.db.Exec(`
-	CREATE TABLE IF NOT EXISTS users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		username TEXT UNIQUE NOT NULL,
-		email TEXT UNIQUE NOT NULL,
-		created_at TIMESTAMP NOT NULL,
-		updated_at TIMESTAMP NOT NULL
-	)`)
-	if err != nil {
-		return fmt.Errorf("failed to create users table: %w", err)
-	}
-
-	// Create services table with type and config
-	_, err = s.db.Exec(`
-	CREATE TABLE IF NOT EXISTS services (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		type TEXT NOT NULL,
-		name TEXT NOT NULL,
-		description TEXT NOT NULL,
-		endpoint TEXT NOT NULL,
-		active BOOLEAN NOT NULL DEFAULT 1,
-		config BLOB,
-		created_at TIMESTAMP NOT NULL,
-		updated_at TIMESTAMP NOT NULL,
-		UNIQUE (type, name)
-	)`)
-	if err != nil {
-		return fmt.Errorf("failed to create services table: %w", err)
-	}
-
-	// Create credentials table with service instance reference
-	_, err = s.db.Exec(`
-	CREATE TABLE IF NOT EXISTS credentials (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		service_id INTEGER NOT NULL,
-		name TEXT NOT NULL,
-		description TEXT,
-		secret_data BLOB NOT NULL,
-		created_at TIMESTAMP NOT NULL,
-		updated_at TIMESTAMP NOT NULL,
-		FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE,
-		UNIQUE (service_id, name)
-	)`)
-	if err != nil {
-		return fmt.Errorf("failed to create credentials table: %w", err)
-	}
-
-	return nil
+// GetStore returns the generic data store
+func (s *SQLiteStore) GetStore() *Store {
+	return s.store
 }
 
 // User operations

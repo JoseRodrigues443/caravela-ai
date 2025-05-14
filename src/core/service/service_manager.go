@@ -14,14 +14,16 @@ import (
 
 // Manager handles service lifecycle and pipeline execution
 type Manager struct {
-	db database.DataStore
-	mu sync.RWMutex
+	db    database.DataStore
+	store *database.Store
+	mu    sync.RWMutex
 }
 
 // NewManager creates a new service manager
 func NewManager(db database.DataStore) *Manager {
 	return &Manager{
-		db: db,
+		db:    db,
+		store: db.(*database.SQLiteStore).GetStore(),
 	}
 }
 
@@ -66,34 +68,25 @@ func (m *Manager) GetActiveServices() ([]database.Service, error) {
 }
 
 // ExecutePipelines executes pipelines for all active services
-func (m *Manager) ExecutePipelines() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
+func (m *Manager) ExecutePipelines(ctx context.Context) error {
 	// Get active services
-	activeServices, err := m.GetActiveServices()
+	services, err := m.GetActiveServices()
 	if err != nil {
 		return fmt.Errorf("failed to get active services: %w", err)
 	}
 
-	// Convert services to integrations
-	integrationList := make([]integrations.Integration, 0, len(activeServices))
-	for _, service := range activeServices {
-		integration, err := m.createIntegration(&service)
+	// Create integrations for each service
+	integrations := make([]integrations.Integration, 0, len(services))
+	for _, service := range services {
+		integration, err := m.createIntegration(service)
 		if err != nil {
 			return fmt.Errorf("failed to create integration for service %s: %w", service.Name, err)
 		}
-		integrationList = append(integrationList, integration)
+		integrations = append(integrations, integration)
 	}
 
-	// Create and configure pipeline
-	p := pipeline.NewPipeline(
-		integrationList,
-		100,           // batch size
-		5*time.Minute, // timeout
-	)
-
-	// Define data types to collect
+	// Create and execute pipeline
+	p := pipeline.NewPipeline(integrations, 100, 5*time.Minute)
 	dataTypes := []pipeline.DataType{
 		pipeline.TypeUser,
 		pipeline.TypeIssue,
@@ -104,38 +97,88 @@ func (m *Manager) ExecutePipelines() error {
 		pipeline.TypeChannel,
 	}
 
-	// Start data collection
-	ctx := context.Background()
 	results := p.CollectData(ctx, dataTypes)
 
-	// Process results
+	// Process results and store in database
 	var failures []error
 	for result := range results {
 		if result.Error != nil {
 			failures = append(failures, fmt.Errorf("pipeline for source %s failed: %w", result.Source, result.Error))
+			continue
 		}
-		// TODO: Process successful data collection
-		// This would typically involve:
-		// 1. Storing the data
-		// 2. Triggering notifications
-		// 3. Updating service status
+
+		// Store the collected data based on its type
+		if err := m.storeCollectedData(result); err != nil {
+			failures = append(failures, fmt.Errorf("failed to store data from source %s: %w", result.Source, err))
+		}
 	}
 
 	if len(failures) > 0 {
-		return fmt.Errorf("pipeline execution errors: %v", failures)
+		return fmt.Errorf("pipeline execution had %d failures: %v", len(failures), failures)
 	}
 
 	return nil
 }
 
-// createIntegration creates an integration instance from a service
-func (m *Manager) createIntegration(service *database.Service) (integrations.Integration, error) {
+// storeCollectedData stores the collected data in the appropriate tables
+func (m *Manager) storeCollectedData(result pipeline.CollectedData) error {
+	switch result.Type {
+	case pipeline.TypeUser:
+		if user, ok := result.Data.(*integrations.GenericUser); ok {
+			return m.store.StoreUser(user)
+		}
+	case pipeline.TypeIssue:
+		if issue, ok := result.Data.(*integrations.GenericIssue); ok {
+			return m.store.StoreIssue(issue)
+		}
+	case pipeline.TypePullRequest:
+		if pr, ok := result.Data.(*integrations.GenericPullRequest); ok {
+			return m.store.StorePullRequest(pr)
+		}
+	case pipeline.TypeWorkItem:
+		if item, ok := result.Data.(*integrations.GenericWorkItem); ok {
+			return m.store.StoreWorkItem(item)
+		}
+	case pipeline.TypeNotification:
+		if notification, ok := result.Data.(*integrations.GenericNotification); ok {
+			return m.store.StoreNotification(notification)
+		}
+	case pipeline.TypeMessage:
+		if message, ok := result.Data.(*integrations.GenericMessage); ok {
+			return m.store.StoreMessage(message)
+		}
+	case pipeline.TypeChannel:
+		if channel, ok := result.Data.(*integrations.GenericChannel); ok {
+			return m.store.StoreChannel(channel)
+		}
+	default:
+		return fmt.Errorf("unknown data type: %s", result.Type)
+	}
+
+	return fmt.Errorf("invalid data type conversion for type: %s", result.Type)
+}
+
+// Helper functions
+
+func validateService(service *database.Service) error {
+	if service.Name == "" {
+		return fmt.Errorf("service name is required")
+	}
+	if service.Type == "" {
+		return fmt.Errorf("service type is required")
+	}
+	if service.Endpoint == "" {
+		return fmt.Errorf("service endpoint is required")
+	}
+	return nil
+}
+
+func (m *Manager) createIntegration(service database.Service) (integrations.Integration, error) {
 	// Get service configuration
 	config, err := service.GetConfig()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get service config: %w", err)
 	}
-
 	// Get credentials for the service
 	credentials, err := m.db.GetCredentialsByServiceID(service.ID)
 	if err != nil {
@@ -164,7 +207,6 @@ func (m *Manager) createIntegration(service *database.Service) (integrations.Int
 			integrationConfig[k] = v
 		}
 	}
-
 	// Create the appropriate integration based on service type
 	// Get the integration type using reflection
 	integrationType := integrations.GetIntegrationByName(service.Type)
@@ -183,21 +225,5 @@ func (m *Manager) createIntegration(service *database.Service) (integrations.Int
 		return nil, fmt.Errorf("failed to initialize integration: %w", err)
 	}
 
-	// Validate the integration
-	if err := integration.Validate(); err != nil {
-		return nil, fmt.Errorf("integration validation failed: %w", err)
-	}
-
 	return integration, nil
-}
-
-// validateService validates service data
-func validateService(service *database.Service) error {
-	if service.Name == "" {
-		return fmt.Errorf("service name is required")
-	}
-	if service.Endpoint == "" {
-		return fmt.Errorf("service endpoint is required")
-	}
-	return nil
 }
