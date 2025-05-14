@@ -56,12 +56,23 @@ func (s *SQLiteStore) GetStore() *Store {
 }
 
 // User operations
-func (s *SQLiteStore) GetUserByID(id int64) (*User, error) {
-	query := `SELECT id, username, email, created_at, updated_at FROM users WHERE id = ?`
+func (s *SQLiteStore) GetUserByID(id int64) (*LocalUser, error) {
+	query := `SELECT id, username, email, password_hash, is_active, last_login_at, created_at, updated_at 
+             FROM local_users WHERE id = ?`
 	row := s.db.QueryRow(query, id)
 
-	var user User
-	err := row.Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &user.UpdatedAt)
+	var user LocalUser
+	var lastLoginAt sql.NullTime
+	err := row.Scan(
+		&user.ID,
+		&user.Username,
+		&user.Email,
+		&user.PasswordHash,
+		&user.IsActive,
+		&lastLoginAt,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil // User not found
@@ -69,15 +80,30 @@ func (s *SQLiteStore) GetUserByID(id int64) (*User, error) {
 		return nil, fmt.Errorf("failed to get user: %w", err)
 	}
 
+	if lastLoginAt.Valid {
+		user.LastLoginAt = &lastLoginAt.Time
+	}
+
 	return &user, nil
 }
 
-func (s *SQLiteStore) GetUserByUsername(username string) (*User, error) {
-	query := `SELECT id, username, email, created_at, updated_at FROM users WHERE username = ?`
+func (s *SQLiteStore) GetUserByUsername(username string) (*LocalUser, error) {
+	query := `SELECT id, username, email, password_hash, is_active, last_login_at, created_at, updated_at 
+             FROM local_users WHERE username = ?`
 	row := s.db.QueryRow(query, username)
 
-	var user User
-	err := row.Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &user.UpdatedAt)
+	var user LocalUser
+	var lastLoginAt sql.NullTime
+	err := row.Scan(
+		&user.ID,
+		&user.Username,
+		&user.Email,
+		&user.PasswordHash,
+		&user.IsActive,
+		&lastLoginAt,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil // User not found
@@ -85,16 +111,28 @@ func (s *SQLiteStore) GetUserByUsername(username string) (*User, error) {
 		return nil, fmt.Errorf("failed to get user: %w", err)
 	}
 
+	if lastLoginAt.Valid {
+		user.LastLoginAt = &lastLoginAt.Time
+	}
+
 	return &user, nil
 }
 
-func (s *SQLiteStore) CreateUser(user *User) error {
+func (s *SQLiteStore) CreateUser(user *LocalUser) error {
 	now := time.Now()
 	user.CreatedAt = now
 	user.UpdatedAt = now
 
-	query := `INSERT INTO users (username, email, created_at, updated_at) VALUES (?, ?, ?, ?)`
-	result, err := s.db.Exec(query, user.Username, user.Email, user.CreatedAt, user.UpdatedAt)
+	query := `INSERT INTO local_users (username, email, password_hash, is_active, created_at, updated_at) 
+             VALUES (?, ?, ?, ?, ?, ?)`
+	result, err := s.db.Exec(query,
+		user.Username,
+		user.Email,
+		user.PasswordHash,
+		user.IsActive,
+		user.CreatedAt,
+		user.UpdatedAt,
+	)
 	if err != nil {
 		return fmt.Errorf("failed to create user: %w", err)
 	}
@@ -108,11 +146,20 @@ func (s *SQLiteStore) CreateUser(user *User) error {
 	return nil
 }
 
-func (s *SQLiteStore) UpdateUser(user *User) error {
+func (s *SQLiteStore) UpdateUser(user *LocalUser) error {
 	user.UpdatedAt = time.Now()
 
-	query := `UPDATE users SET username = ?, email = ?, updated_at = ? WHERE id = ?`
-	_, err := s.db.Exec(query, user.Username, user.Email, user.UpdatedAt, user.ID)
+	query := `UPDATE local_users 
+             SET username = ?, email = ?, password_hash = ?, is_active = ?, updated_at = ? 
+             WHERE id = ?`
+	_, err := s.db.Exec(query,
+		user.Username,
+		user.Email,
+		user.PasswordHash,
+		user.IsActive,
+		user.UpdatedAt,
+		user.ID,
+	)
 	if err != nil {
 		return fmt.Errorf("failed to update user: %w", err)
 	}
@@ -121,12 +168,22 @@ func (s *SQLiteStore) UpdateUser(user *User) error {
 }
 
 func (s *SQLiteStore) DeleteUser(id int64) error {
-	query := `DELETE FROM users WHERE id = ?`
+	query := `DELETE FROM local_users WHERE id = ?`
 	_, err := s.db.Exec(query, id)
 	if err != nil {
 		return fmt.Errorf("failed to delete user: %w", err)
 	}
 
+	return nil
+}
+
+func (s *SQLiteStore) UpdateUserLastLogin(id int64) error {
+	now := time.Now()
+	query := `UPDATE local_users SET last_login_at = ? WHERE id = ?`
+	_, err := s.db.Exec(query, now, id)
+	if err != nil {
+		return fmt.Errorf("failed to update user last login: %w", err)
+	}
 	return nil
 }
 

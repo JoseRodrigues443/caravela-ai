@@ -7,9 +7,14 @@ import (
 
 // InitializeSchema creates all necessary tables for storing integration data
 func InitializeSchema(db *sql.DB) error {
-	// Create users table
-	if err := createUsersTable(db); err != nil {
-		return fmt.Errorf("failed to create users table: %w", err)
+	// Create local users table
+	if err := createLocalUsersTable(db); err != nil {
+		return fmt.Errorf("failed to create local users table: %w", err)
+	}
+
+	// Create integration users table
+	if err := createIntegrationUsersTable(db); err != nil {
+		return fmt.Errorf("failed to create integration users table: %w", err)
 	}
 
 	// Create issues table
@@ -60,9 +65,24 @@ func InitializeSchema(db *sql.DB) error {
 	return nil
 }
 
-func createUsersTable(db *sql.DB) error {
+func createLocalUsersTable(db *sql.DB) error {
 	_, err := db.Exec(`
-	CREATE TABLE IF NOT EXISTS users (
+	CREATE TABLE IF NOT EXISTS local_users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		username TEXT NOT NULL UNIQUE,
+		email TEXT UNIQUE,
+		password_hash TEXT NOT NULL,
+		is_active BOOLEAN DEFAULT TRUE,
+		last_login_at TIMESTAMP,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	)`)
+	return err
+}
+
+func createIntegrationUsersTable(db *sql.DB) error {
+	_, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS integration_users (
 		id TEXT PRIMARY KEY,
 		username TEXT NOT NULL,
 		email TEXT,
@@ -91,7 +111,7 @@ func createIssuesTable(db *sql.DB) error {
 		metadata TEXT, -- JSON string
 		created_at TIMESTAMP NOT NULL,
 		updated_at TIMESTAMP,
-		FOREIGN KEY (author_id) REFERENCES users(id)
+		FOREIGN KEY (author_id) REFERENCES integration_users(id)
 	)`)
 	return err
 }
@@ -113,7 +133,7 @@ func createPullRequestsTable(db *sql.DB) error {
 		metadata TEXT, -- JSON string
 		created_at TIMESTAMP NOT NULL,
 		updated_at TIMESTAMP,
-		FOREIGN KEY (author_id) REFERENCES users(id)
+		FOREIGN KEY (author_id) REFERENCES integration_users(id)
 	)`)
 	return err
 }
@@ -135,7 +155,7 @@ func createWorkItemsTable(db *sql.DB) error {
 		metadata TEXT, -- JSON string
 		created_at TIMESTAMP NOT NULL,
 		updated_at TIMESTAMP,
-		FOREIGN KEY (author_id) REFERENCES users(id),
+		FOREIGN KEY (author_id) REFERENCES integration_users(id),
 		FOREIGN KEY (parent_id) REFERENCES work_items(id)
 	)`)
 	return err
@@ -168,7 +188,7 @@ func createMessagesTable(db *sql.DB) error {
 		metadata TEXT, -- JSON string
 		created_at TIMESTAMP NOT NULL,
 		updated_at TIMESTAMP,
-		FOREIGN KEY (author_id) REFERENCES users(id)
+		FOREIGN KEY (author_id) REFERENCES integration_users(id)
 	)`)
 	return err
 }
@@ -205,7 +225,7 @@ func createCommentsTable(db *sql.DB) error {
 		updated_at TIMESTAMP,
 		parent_type TEXT NOT NULL, -- 'issue', 'pull_request', or 'work_item'
 		parent_id TEXT NOT NULL,
-		FOREIGN KEY (author_id) REFERENCES users(id)
+		FOREIGN KEY (author_id) REFERENCES integration_users(id)
 	)`)
 	return err
 }

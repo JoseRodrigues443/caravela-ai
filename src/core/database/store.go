@@ -29,7 +29,7 @@ func (s *Store) StoreUser(user *integrations.GenericUser) error {
 	}
 
 	query := `
-		INSERT INTO users (id, username, email, display_name, avatar_url, status, source, metadata)
+		INSERT INTO integration_users (id, username, email, display_name, avatar_url, status, source, metadata)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			username = excluded.username,

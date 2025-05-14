@@ -5,13 +5,16 @@ import (
 	"time"
 )
 
-// User represents a user in the system
-type User struct {
-	ID        int64     `json:"id"`
-	Username  string    `json:"username"`
-	Email     string    `json:"email"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+// LocalUser represents a user of the local system
+type LocalUser struct {
+	ID           int64      `json:"id"`
+	Username     string     `json:"username"`
+	Email        string     `json:"email"`
+	PasswordHash string     `json:"-"` // Never expose password hash in JSON
+	IsActive     bool       `json:"is_active"`
+	LastLoginAt  *time.Time `json:"last_login_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 // Service represents an external service instance configuration
@@ -70,10 +73,10 @@ type CredentialData struct {
 // DataStore defines the interface for database operations
 type DataStore interface {
 	// User operations
-	GetUserByID(id int64) (*User, error)
-	GetUserByUsername(username string) (*User, error)
-	CreateUser(user *User) error
-	UpdateUser(user *User) error
+	GetUserByID(id int64) (*LocalUser, error)
+	GetUserByUsername(username string) (*LocalUser, error)
+	CreateUser(user *LocalUser) error
+	UpdateUser(user *LocalUser) error
 	DeleteUser(id int64) error
 
 	// Service operations
