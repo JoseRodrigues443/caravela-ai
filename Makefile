@@ -51,6 +51,7 @@ fmt:
 deps: setup
 	$(GO) mod download
 	$(GO) get -u github.com/machinebox/graphql
+	$(GO) mod tidy
 
 # Setup development environment
 setup: dev-tools

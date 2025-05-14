@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -13,26 +14,57 @@ type User struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Credential represents stored credentials for external services
-type Credential struct {
+// Service represents an external service instance configuration
+type Service struct {
 	ID          int64     `json:"id"`
-	UserID      int64     `json:"user_id"`
-	ServiceName string    `json:"service_name"`
-	KeyID       string    `json:"key_id"`
-	SecretData  []byte    `json:"secret_data"` // Encrypted data
+	Type        string    `json:"type"` // The integration type (e.g., "github", "gitlab", "slack")
+	Name        string    `json:"name"` // Instance name (e.g., "GitHub Production", "GitHub Staging")
+	Description string    `json:"description"`
+	Endpoint    string    `json:"endpoint"`
+	Active      bool      `json:"active"`
+	Config      []byte    `json:"config"` // JSON encoded configuration
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// Service represents an external service configuration
-type Service struct {
+// ServiceConfig represents the configuration for a service instance
+type ServiceConfig struct {
+	Settings map[string]interface{} `json:"settings"`
+}
+
+// GetConfig decodes the service configuration
+func (s *Service) GetConfig() (*ServiceConfig, error) {
+	var config ServiceConfig
+	if err := json.Unmarshal(s.Config, &config); err != nil {
+		return nil, err
+	}
+	return &config, nil
+}
+
+// SetConfig encodes and sets the service configuration
+func (s *Service) SetConfig(config *ServiceConfig) error {
+	data, err := json.Marshal(config)
+	if err != nil {
+		return err
+	}
+	s.Config = data
+	return nil
+}
+
+// Credential represents stored credentials for service instances
+type Credential struct {
 	ID          int64     `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Endpoint    string    `json:"endpoint"`
-	Active      bool      `json:"active"`
+	ServiceID   int64     `json:"service_id"`  // References specific service instance
+	Name        string    `json:"name"`        // Name for this credential set
+	Description string    `json:"description"` // Optional description
+	SecretData  []byte    `json:"secret_data"` // Encrypted credentials data
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// CredentialData represents the decrypted credential data
+type CredentialData struct {
+	Credentials map[string]string `json:"credentials"` // Key-value pairs of credentials
 }
 
 // DataStore defines the interface for database operations
@@ -44,18 +76,18 @@ type DataStore interface {
 	UpdateUser(user *User) error
 	DeleteUser(id int64) error
 
+	// Service operations
+	GetServices() ([]Service, error)
+	GetServicesByType(serviceType string) ([]Service, error)
+	GetServiceByID(id int64) (*Service, error)
+	CreateService(service *Service) error
+	UpdateService(service *Service) error
+	DeleteService(id int64) error
+
 	// Credential operations
-	GetCredentialsByUserID(userID int64) ([]Credential, error)
+	GetCredentialsByServiceID(serviceID int64) ([]Credential, error)
 	GetCredentialByID(id int64) (*Credential, error)
 	CreateCredential(cred *Credential) error
 	UpdateCredential(cred *Credential) error
 	DeleteCredential(id int64) error
-
-	// Service operations
-	GetServices() ([]Service, error)
-	GetServiceByID(id int64) (*Service, error)
-	GetServiceByName(name string) (*Service, error)
-	CreateService(service *Service) error
-	UpdateService(service *Service) error
-	DeleteService(id int64) error
 }

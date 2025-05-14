@@ -175,7 +175,7 @@ func (j *JiraIntegration) GetAssignedIssues(ctx context.Context) ([]JiraIssue, e
 	}
 
 	// JQL query to find issues assigned to the current user
-	jql := fmt.Sprintf("assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+	jql := "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
 
 	// Add project filter if specified
 	if len(j.ProjectKeys) > 0 {
@@ -204,7 +204,7 @@ func (j *JiraIntegration) GetReportedIssues(ctx context.Context) ([]JiraIssue, e
 	}
 
 	// JQL query to find issues reported by the current user
-	jql := fmt.Sprintf("reporter = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+	jql := "reporter = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
 
 	// Add project filter if specified
 	if len(j.ProjectKeys) > 0 {
@@ -233,7 +233,7 @@ func (j *JiraIntegration) GetWatchedIssues(ctx context.Context) ([]JiraIssue, er
 	}
 
 	// JQL query to find issues being watched by the current user
-	jql := fmt.Sprintf("watcher = currentUser() AND resolution = Unresolved ORDER BY updated DESC")
+	jql := "watcher = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
 
 	// Add project filter if specified
 	if len(j.ProjectKeys) > 0 {

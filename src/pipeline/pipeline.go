@@ -1,25 +1,23 @@
 package pipeline
 
 import (
+	"caravela-ai/src/integrations"
 	"context"
-	"fmt"
 	"sync"
 	"time"
-
-	"github.com/caravela-ai/integrations"
 )
 
 // DataType represents the type of data being collected
 type DataType string
 
 const (
-	TypeUser          DataType = "user"
-	TypeIssue         DataType = "issue"
-	TypePullRequest   DataType = "pull_request"
-	TypeWorkItem      DataType = "work_item"
-	TypeNotification  DataType = "notification"
-	TypeMessage       DataType = "message"
-	TypeChannel       DataType = "channel"
+	TypeUser         DataType = "user"
+	TypeIssue        DataType = "issue"
+	TypePullRequest  DataType = "pull_request"
+	TypeWorkItem     DataType = "work_item"
+	TypeNotification DataType = "notification"
+	TypeMessage      DataType = "message"
+	TypeChannel      DataType = "channel"
 )
 
 // CollectedData represents data collected from an integration
@@ -87,7 +85,6 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 			return
 		}
 
-		var err error
 		timestamp := time.Now()
 
 		switch dataType {
@@ -96,8 +93,8 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 				for _, item := range data {
 					out <- CollectedData{
 						Source:    source,
-						Type:     TypeUser,
-						Data:     item,
+						Type:      TypeUser,
+						Data:      item,
 						Timestamp: timestamp,
 					}
 				}
@@ -108,8 +105,8 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 				for _, item := range data {
 					out <- CollectedData{
 						Source:    source,
-						Type:     TypeIssue,
-						Data:     item,
+						Type:      TypeIssue,
+						Data:      item,
 						Timestamp: timestamp,
 					}
 				}
@@ -120,8 +117,8 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 				for _, item := range data {
 					out <- CollectedData{
 						Source:    source,
-						Type:     TypePullRequest,
-						Data:     item,
+						Type:      TypePullRequest,
+						Data:      item,
 						Timestamp: timestamp,
 					}
 				}
@@ -132,8 +129,8 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 				for _, item := range data {
 					out <- CollectedData{
 						Source:    source,
-						Type:     TypeWorkItem,
-						Data:     item,
+						Type:      TypeWorkItem,
+						Data:      item,
 						Timestamp: timestamp,
 					}
 				}
@@ -144,8 +141,8 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 				for _, item := range data {
 					out <- CollectedData{
 						Source:    source,
-						Type:     TypeNotification,
-						Data:     item,
+						Type:      TypeNotification,
+						Data:      item,
 						Timestamp: timestamp,
 					}
 				}
@@ -156,8 +153,8 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 				for _, item := range data {
 					out <- CollectedData{
 						Source:    source,
-						Type:     TypeMessage,
-						Data:     item,
+						Type:      TypeMessage,
+						Data:      item,
 						Timestamp: timestamp,
 					}
 				}
@@ -168,21 +165,12 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 				for _, item := range data {
 					out <- CollectedData{
 						Source:    source,
-						Type:     TypeChannel,
-						Data:     item,
+						Type:      TypeChannel,
+						Data:      item,
 						Timestamp: timestamp,
 					}
 				}
 			}
 		}
-
-		if err != nil {
-			out <- CollectedData{
-				Source:    source,
-				Type:     dataType,
-				Error:    fmt.Errorf("failed to collect %s data from %s: %w", dataType, source, err),
-				Timestamp: timestamp,
-			}
-		}
 	}
-} 
+}

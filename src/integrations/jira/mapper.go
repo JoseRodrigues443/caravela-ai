@@ -1,21 +1,21 @@
 package integrations
 
 import (
+	"caravela-ai/src/integrations"
 	"time"
 )
 
 // ToGenericUser converts a Jira user string to a generic user
-func (j *JiraIntegration) ToGenericUser(user string) *GenericUser {
-	return &GenericUser{
+func (j *JiraIntegration) ToGenericUser(user string) *integrations.GenericUser {
+	return &integrations.GenericUser{
 		ID:       user,
 		Username: user,
-		Source:   "jira",
 	}
 }
 
 // ToGenericComment converts a Jira comment to a generic comment
-func (j *JiraIntegration) ToGenericComment(comment Comment) GenericComment {
-	return GenericComment{
+func (j *JiraIntegration) ToGenericComment(comment Comment) integrations.GenericComment {
+	return integrations.GenericComment{
 		ID:        comment.ID,
 		Content:   comment.Body,
 		Author:    j.ToGenericUser(comment.Author),
@@ -28,18 +28,18 @@ func (j *JiraIntegration) ToGenericComment(comment Comment) GenericComment {
 }
 
 // ToGenericIssue converts a Jira issue to a generic issue
-func (j *JiraIntegration) ToGenericIssue(issue JiraIssue) GenericIssue {
-	comments := make([]GenericComment, 0, len(issue.Comments))
+func (j *JiraIntegration) ToGenericIssue(issue JiraIssue) integrations.GenericIssue {
+	comments := make([]integrations.GenericComment, 0, len(issue.Comments))
 	for _, comment := range issue.Comments {
 		comments = append(comments, j.ToGenericComment(comment))
 	}
 
-	assignees := make([]*GenericUser, 0)
+	assignees := make([]*integrations.GenericUser, 0)
 	if issue.Assignee != "" {
 		assignees = append(assignees, j.ToGenericUser(issue.Assignee))
 	}
 
-	return GenericIssue{
+	return integrations.GenericIssue{
 		ID:          issue.ID,
 		Title:       issue.Summary,
 		Description: issue.Description,
@@ -62,18 +62,18 @@ func (j *JiraIntegration) ToGenericIssue(issue JiraIssue) GenericIssue {
 }
 
 // ToGenericWorkItem converts a Jira issue to a generic work item
-func (j *JiraIntegration) ToGenericWorkItem(issue JiraIssue) GenericWorkItem {
-	comments := make([]GenericComment, 0, len(issue.Comments))
+func (j *JiraIntegration) ToGenericWorkItem(issue JiraIssue) integrations.GenericWorkItem {
+	comments := make([]integrations.GenericComment, 0, len(issue.Comments))
 	for _, comment := range issue.Comments {
 		comments = append(comments, j.ToGenericComment(comment))
 	}
 
-	assignees := make([]*GenericUser, 0)
+	assignees := make([]*integrations.GenericUser, 0)
 	if issue.Assignee != "" {
 		assignees = append(assignees, j.ToGenericUser(issue.Assignee))
 	}
 
-	return GenericWorkItem{
+	return integrations.GenericWorkItem{
 		ID:          issue.ID,
 		Type:        issue.IssueType,
 		Title:       issue.Summary,
@@ -96,8 +96,8 @@ func (j *JiraIntegration) ToGenericWorkItem(issue JiraIssue) GenericWorkItem {
 }
 
 // ToGenericNotification converts a Jira status change to a generic notification
-func (j *JiraIntegration) ToGenericNotification(change StatusChange) GenericNotification {
-	return GenericNotification{
+func (j *JiraIntegration) ToGenericNotification(change StatusChange) integrations.GenericNotification {
+	return integrations.GenericNotification{
 		ID:        change.IssueID,
 		Type:      "status_change",
 		Title:     "Status Change: " + change.Summary,
@@ -107,10 +107,10 @@ func (j *JiraIntegration) ToGenericNotification(change StatusChange) GenericNoti
 		IsRead:    false,
 		Source:    "jira",
 		Metadata: map[string]string{
-			"issue_key":    change.IssueKey,
-			"changed_by":   change.ChangedBy,
-			"old_status":   change.OldStatus,
-			"new_status":   change.NewStatus,
+			"issue_key":  change.IssueKey,
+			"changed_by": change.ChangedBy,
+			"old_status": change.OldStatus,
+			"new_status": change.NewStatus,
 		},
 	}
-} 
+}

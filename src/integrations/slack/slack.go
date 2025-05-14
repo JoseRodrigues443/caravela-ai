@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -520,7 +521,9 @@ func (s *SlackIntegration) WatchForMessages(ctx context.Context, callbackFunc fu
 		for {
 			select {
 			case <-ctx.Done():
-				rtm.Disconnect()
+				if err := rtm.Disconnect(); err != nil {
+					log.Printf("Error disconnecting RTM: %v", err)
+				}
 				return
 			case msg := <-rtm.IncomingEvents:
 				switch ev := msg.Data.(type) {

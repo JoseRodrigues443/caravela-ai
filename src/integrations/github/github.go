@@ -1,6 +1,7 @@
 package integrations
 
 import (
+	"caravela-ai/src/integrations"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ type GitHubIntegration struct {
 	Repositories  []string
 	client        *graphql.Client
 	initialized   bool
+	config        map[string]interface{}
 }
 
 // GitHubPullRequest represents a GitHub pull request
@@ -89,6 +91,8 @@ func (g *GitHubIntegration) GetName() string {
 
 // Initialize sets up the GitHub integration with the necessary configuration
 func (g *GitHubIntegration) Initialize(config map[string]interface{}) error {
+	g.config = config
+
 	if token, ok := config["token"].(string); ok {
 		g.Token = token
 	} else {
@@ -955,20 +959,20 @@ func NewGitHubIntegration(name string) *GitHubIntegration {
 }
 
 // GetUsers implements the Integration interface
-func (g *GitHubIntegration) GetUsers(ctx context.Context) ([]GenericUser, error) {
+func (g *GitHubIntegration) GetUsers(ctx context.Context) ([]integrations.GenericUser, error) {
 	// This would need to be implemented based on GitHub's API
 	// For now, return empty slice
-	return []GenericUser{}, nil
+	return []integrations.GenericUser{}, nil
 }
 
 // GetIssues implements the Integration interface
-func (g *GitHubIntegration) GetIssues(ctx context.Context) ([]GenericIssue, error) {
+func (g *GitHubIntegration) GetIssues(ctx context.Context) ([]integrations.GenericIssue, error) {
 	issues, err := g.GetAssignedIssues(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	result := make([]GenericIssue, len(issues))
+	result := make([]integrations.GenericIssue, len(issues))
 	for i, issue := range issues {
 		result[i] = g.ToGenericIssue(issue)
 	}
@@ -976,13 +980,13 @@ func (g *GitHubIntegration) GetIssues(ctx context.Context) ([]GenericIssue, erro
 }
 
 // GetPullRequests implements the Integration interface
-func (g *GitHubIntegration) GetPullRequests(ctx context.Context) ([]GenericPullRequest, error) {
+func (g *GitHubIntegration) GetPullRequests(ctx context.Context) ([]integrations.GenericPullRequest, error) {
 	prs, err := g.GetPullRequestsNeedingReview(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	result := make([]GenericPullRequest, len(prs))
+	result := make([]integrations.GenericPullRequest, len(prs))
 	for i, pr := range prs {
 		result[i] = g.ToGenericPullRequest(pr)
 	}
@@ -990,19 +994,19 @@ func (g *GitHubIntegration) GetPullRequests(ctx context.Context) ([]GenericPullR
 }
 
 // GetWorkItems implements the Integration interface
-func (g *GitHubIntegration) GetWorkItems(ctx context.Context) ([]GenericWorkItem, error) {
+func (g *GitHubIntegration) GetWorkItems(ctx context.Context) ([]integrations.GenericWorkItem, error) {
 	// GitHub doesn't have a direct work item concept
-	return []GenericWorkItem{}, nil
+	return []integrations.GenericWorkItem{}, nil
 }
 
 // GetNotifications implements the Integration interface
-func (g *GitHubIntegration) GetNotifications(ctx context.Context) ([]GenericNotification, error) {
+func (g *GitHubIntegration) GetNotifications(ctx context.Context) ([]integrations.GenericNotification, error) {
 	alerts, err := g.GetSecurityAlerts(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	result := make([]GenericNotification, len(alerts))
+	result := make([]integrations.GenericNotification, len(alerts))
 	for i, alert := range alerts {
 		result[i] = g.ToGenericNotification(alert)
 	}
@@ -1010,13 +1014,18 @@ func (g *GitHubIntegration) GetNotifications(ctx context.Context) ([]GenericNoti
 }
 
 // GetMessages implements the Integration interface
-func (g *GitHubIntegration) GetMessages(ctx context.Context) ([]GenericMessage, error) {
+func (g *GitHubIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
 	// GitHub doesn't have a direct message concept
-	return []GenericMessage{}, nil
+	return []integrations.GenericMessage{}, nil
 }
 
 // GetChannels implements the Integration interface
-func (g *GitHubIntegration) GetChannels(ctx context.Context) ([]GenericChannel, error) {
+func (g *GitHubIntegration) GetChannels(ctx context.Context) ([]integrations.GenericChannel, error) {
 	// GitHub doesn't have a direct channel concept
-	return []GenericChannel{}, nil
+	return []integrations.GenericChannel{}, nil
+}
+
+func init() {
+	// Register this integration with the registry
+	integrations.RegisterIntegration("github", &GitHubIntegration{})
 }

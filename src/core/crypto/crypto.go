@@ -106,10 +106,10 @@ func (e *Encryptor) DecryptString(encryptedStr string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to decode base64: %w", err)
 	}
-	
+
 	decrypted, err := e.Decrypt(encryptedData)
 	if err != nil {
 		return "", err
 	}
 	return string(decrypted), nil
-} 
+}

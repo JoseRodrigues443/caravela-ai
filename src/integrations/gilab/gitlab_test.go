@@ -16,20 +16,22 @@ import (
 func mockGitLabServer(t *testing.T, expectedQuery string, response interface{}) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
-		
+
 		var requestBody struct {
 			Query string `json:"query"`
 		}
 		err := json.NewDecoder(r.Body).Decode(&requestBody)
 		assert.NoError(t, err)
-		
+
 		// Compare queries ignoring whitespace
 		assert.Equal(t, stripWhitespace(expectedQuery), stripWhitespace(requestBody.Query))
-		
+
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"data": response,
-		})
+		}); err != nil {
+			t.Error("Failed to encode response:", err)
+		}
 	}))
 }
 
@@ -47,14 +49,14 @@ func TestNewGitLabIntegration(t *testing.T) {
 
 func TestGitLabIntegration_Initialize(t *testing.T) {
 	integration := NewGitLabIntegration("test-integration")
-	
+
 	config := map[string]interface{}{
 		"token":    "test-token",
 		"username": "test-user",
 		"groups":   []string{"group1", "group2"},
 		"projects": []string{"project1", "project2"},
 	}
-	
+
 	err := integration.Initialize(config)
 	assert.NoError(t, err)
 	assert.True(t, integration.initialized)
@@ -438,8 +440,8 @@ func TestGitLabIntegration_Validate(t *testing.T) {
 	tests := []struct {
 		name        string
 		integration *GitLabIntegration
-		wantErr    bool
-		errMsg     string
+		wantErr     bool
+		errMsg      string
 	}{
 		{
 			name: "valid integration",

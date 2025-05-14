@@ -1,102 +1,57 @@
 package integrations
 
 import (
+	"caravela-ai/src/integrations"
+	"strconv"
 	"time"
 )
 
 // ToGenericUser converts a Slack user to a generic user
-func (s *SlackIntegration) ToGenericUser(user SlackUser) *GenericUser {
-	return &GenericUser{
-		ID:          user.ID,
-		Username:    user.Name,
-		DisplayName: user.RealName,
-		Email:       user.Email,
-		AvatarURL:   user.Avatar,
-		Status:      user.Status,
+func (s *SlackIntegration) ToGenericUser(user string) *integrations.GenericUser {
+	return &integrations.GenericUser{
+		ID:       user,
+		Username: user,
 		Metadata: map[string]string{
-			"source":   "slack",
-			"presence": user.Presence,
-			"is_bot":   string(user.IsBot),
+			"source": "slack",
 		},
 	}
 }
 
 // ToGenericMessage converts a Slack message to a generic message
-func (s *SlackIntegration) ToGenericMessage(msg SlackMessage) GenericMessage {
-	attachments := make([]Attachment, 0, len(msg.Attachments))
-	for _, att := range msg.Attachments {
-		attachments = append(attachments, Attachment{
-			ID:    att.ID,
-			Title: att.Title,
-			URL:   att.FileURL,
-			Type:  "file",
-		})
-	}
-
-	reactions := make([]Reaction, 0, len(msg.Reactions))
-	for _, react := range msg.Reactions {
-		reactions = append(reactions, Reaction{
-			Emoji:   react.Name,
-			Count:   react.Count,
-			UserIDs: react.Users,
-		})
-	}
-
-	return GenericMessage{
-		ID:          msg.ID,
-		Content:     msg.Text,
-		Author:      &GenericUser{ID: msg.User, Username: msg.UserName},
-		CreatedAt:   msg.CreatedAt.Format(time.RFC3339),
-		Channel:     msg.Channel,
-		ThreadID:    msg.ThreadTS,
-		Attachments: attachments,
-		Reactions:   reactions,
+func (s *SlackIntegration) ToGenericMessage(msg SlackMessage) integrations.GenericMessage {
+	return integrations.GenericMessage{
+		ID:        msg.ID,
+		Content:   msg.Text,
+		Author:    &integrations.GenericUser{ID: msg.User, Username: msg.UserName},
+		CreatedAt: msg.CreatedAt.Format(time.RFC3339),
+		Channel:   msg.Channel,
+		ThreadID:  msg.ThreadTS,
 		Metadata: map[string]string{
-			"source":       "slack",
-			"channel_name": msg.ChannelName,
-			"is_starred":   string(msg.IsStarred),
-			"is_pinned":    string(msg.IsPinned),
+			"source":      "slack",
+			"has_mention": strconv.FormatBool(msg.HasMention),
+			"is_starred":  strconv.FormatBool(msg.IsStarred),
+			"is_pinned":   strconv.FormatBool(msg.IsPinned),
 		},
 	}
 }
 
 // ToGenericChannel converts a Slack channel to a generic channel
-func (s *SlackIntegration) ToGenericChannel(ch SlackChannel) GenericChannel {
-	members := make([]*GenericUser, 0)
-	// Note: We would need to fetch actual user details to populate this properly
-	
-	return GenericChannel{
-		ID:          ch.ID,
-		Name:        ch.Name,
-		Description: ch.Purpose,
-		IsPrivate:   ch.IsPrivate,
-		Members:     members,
-		CreatedAt:   ch.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:   ch.LastActivity.Format(time.RFC3339),
-		Source:      "slack",
-		Metadata: map[string]string{
-			"topic":        ch.Topic,
-			"member_count": string(ch.MemberCount),
-			"unread_count": string(ch.UnreadCount),
-		},
+func (s *SlackIntegration) ToGenericChannel(channel SlackChannel) integrations.GenericChannel {
+	return integrations.GenericChannel{
+		ID:          channel.ID,
+		Name:        channel.Name,
+		Description: channel.Purpose,
 	}
 }
 
 // ToGenericNotification converts a Slack notification to a generic notification
-func (s *SlackIntegration) ToGenericNotification(notif SlackNotification) GenericNotification {
-	return GenericNotification{
+func (s *SlackIntegration) ToGenericNotification(notif SlackNotification) integrations.GenericNotification {
+	return integrations.GenericNotification{
 		ID:        notif.ID,
-		Type:      notif.Type,
-		Title:     notif.Type,
+		Title:     notif.Text,
 		Content:   notif.Text,
-		CreatedAt: notif.CreatedAt.Format(time.RFC3339),
+		Type:      "slack_notification",
+		CreatedAt: notif.Timestamp,
 		URL:       notif.Link,
-		IsRead:    false,
-		Source:    "slack",
-		Metadata: map[string]string{
-			"channel":   notif.Channel,
-			"timestamp": notif.Timestamp,
-			"user":      notif.User,
-		},
 	}
-} 
+}

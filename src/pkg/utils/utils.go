@@ -8,13 +8,6 @@ import (
 	"github.com/spf13/viper"
 )
 
-var logLevel string
-
-// SetLogLevel sets the logging level
-func SetLogLevel(level string) {
-	logLevel = level
-}
-
 // InitConfig initializes the configuration
 func InitConfig(cfgFile string) error {
 	if cfgFile != "" {

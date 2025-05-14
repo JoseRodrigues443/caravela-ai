@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/machinebox/graphql"
@@ -13,19 +12,19 @@ import (
 
 // GitLabIntegration implements the Integration interface for GitLab
 type GitLabIntegration struct {
-	Name          string
-	Token         string
-	Username      string
-	Groups        []string
-	Projects      []string
-	client        *graphql.Client
-	initialized   bool
+	Name        string
+	Token       string
+	Username    string
+	Groups      []string
+	Projects    []string
+	client      *graphql.Client
+	initialized bool
 }
 
 // GitLabMergeRequest represents a GitLab merge request
 type GitLabMergeRequest struct {
 	ID            string    `json:"id"`
-	IID          int       `json:"iid"`
+	IID           int       `json:"iid"`
 	Title         string    `json:"title"`
 	WebURL        string    `json:"webUrl"`
 	CreatedAt     time.Time `json:"createdAt"`
@@ -61,15 +60,15 @@ type Diff struct {
 
 // Issue represents a GitLab issue
 type Issue struct {
-	ID         string    `json:"id"`
+	ID        string    `json:"id"`
 	IID       int       `json:"iid"`
-	Title      string    `json:"title"`
-	Body       string    `json:"description"`
-	WebURL     string    `json:"webUrl"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
-	Project    string    `json:"project"`
-	Labels     []string  `json:"labels"`
+	Title     string    `json:"title"`
+	Body      string    `json:"description"`
+	WebURL    string    `json:"webUrl"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Project   string    `json:"project"`
+	Labels    []string  `json:"labels"`
 }
 
 // SecurityAlert represents a GitLab security alert
@@ -80,6 +79,29 @@ type SecurityAlert struct {
 	Description string    `json:"description"`
 	URL         string    `json:"url"`
 	Project     string    `json:"project"`
+}
+
+// GitLabIssue represents an issue in GitLab
+type GitLabIssue struct {
+	ID          string
+	IID         int
+	Title       string
+	Description string
+	State       string
+	CreatedAt   string
+	UpdatedAt   string
+	WebURL      string
+	Labels      []string
+	Project     string
+}
+
+// GitLabNotification represents a notification in GitLab
+type GitLabNotification struct {
+	ID        string
+	Title     string
+	Message   string
+	CreatedAt string
+	URL       string
 }
 
 // GetName returns the name of the GitLab integration
@@ -244,7 +266,7 @@ func (g *GitLabIntegration) GetMergeRequestsNeedingReview(ctx context.Context) (
 
 		mrs = append(mrs, GitLabMergeRequest{
 			ID:            node.ID,
-			IID:          node.IID,
+			IID:           node.IID,
 			Title:         node.Title,
 			WebURL:        node.WebURL,
 			CreatedAt:     createdAt,
@@ -343,7 +365,7 @@ func (g *GitLabIntegration) GetUserMergeRequests(ctx context.Context) ([]GitLabM
 
 		mrs = append(mrs, GitLabMergeRequest{
 			ID:            node.ID,
-			IID:          node.IID,
+			IID:           node.IID,
 			Title:         node.Title,
 			WebURL:        node.WebURL,
 			CreatedAt:     createdAt,
@@ -568,15 +590,15 @@ func (g *GitLabIntegration) GetAssignedIssues(ctx context.Context) ([]Issue, err
 		}
 
 		issues = append(issues, Issue{
-			ID:         node.ID,
+			ID:        node.ID,
 			IID:       node.IID,
-			Title:      node.Title,
-			Body:       node.Description,
-			WebURL:     node.WebURL,
-			CreatedAt:  createdAt,
-			UpdatedAt:  updatedAt,
-			Project:    node.Project.FullPath,
-			Labels:     labels,
+			Title:     node.Title,
+			Body:      node.Description,
+			WebURL:    node.WebURL,
+			CreatedAt: createdAt,
+			UpdatedAt: updatedAt,
+			Project:   node.Project.FullPath,
+			Labels:    labels,
 		})
 	}
 
@@ -708,8 +730,8 @@ func (g *GitLabIntegration) GetSecurityAlerts(ctx context.Context) ([]SecurityAl
 				CreatedAt:   createdAt,
 				Severity:    node.Severity,
 				Description: node.Description,
-				URL:        fmt.Sprintf("https://gitlab.com/%s/-/security/vulnerability_findings", projectPath),
-				Project:    node.Project.FullPath,
+				URL:         fmt.Sprintf("https://gitlab.com/%s/-/security/vulnerability_findings", projectPath),
+				Project:     node.Project.FullPath,
 			})
 		}
 	}

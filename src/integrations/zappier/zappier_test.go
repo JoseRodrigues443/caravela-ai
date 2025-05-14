@@ -36,7 +36,10 @@ func mockZapierServer() *httptest.Server {
 					OwnerID:     "owner1",
 				},
 			}
-			json.NewEncoder(w).Encode(zaps)
+			if err := json.NewEncoder(w).Encode(zaps); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 
 		case "/zaps/123":
 			zap := ZapierZap{
@@ -50,30 +53,39 @@ func mockZapierServer() *httptest.Server {
 				IsShared:    false,
 				OwnerID:     "owner1",
 			}
-			json.NewEncoder(w).Encode(zap)
+			if err := json.NewEncoder(w).Encode(zap); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 
 		case "/metrics/tasks":
 			metrics := map[string]int{
-				"total":    100,
-				"success":  90,
-				"error":    10,
-				"pending":  0,
+				"total":   100,
+				"success": 90,
+				"error":   10,
+				"pending": 0,
 			}
-			json.NewEncoder(w).Encode(metrics)
+			if err := json.NewEncoder(w).Encode(metrics); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 
 		case "/account":
 			account := ZapierAccount{
 				ID:             "acc1",
-				Email:         "test@example.com",
-				Name:          "Test User",
-				CreatedAt:     time.Now(),
-				Plan:          "professional",
-				ZapCount:      10,
-				ConnectedApps: 5,
+				Email:          "test@example.com",
+				Name:           "Test User",
+				CreatedAt:      time.Now(),
+				Plan:           "professional",
+				ZapCount:       10,
+				ConnectedApps:  5,
 				TasksThisMonth: 1000,
 				TaskLimit:      10000,
 			}
-			json.NewEncoder(w).Encode(account)
+			if err := json.NewEncoder(w).Encode(account); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -116,13 +128,10 @@ func TestZapierIntegration_Initialize(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			z := NewZapierIntegration("test")
-			err := z.Initialize(tt.config)
-			if tt.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-				assert.True(t, z.initialized)
+			if err := z.Initialize(tt.config); err != nil {
+				t.Fatalf("Failed to initialize Zapier integration: %v", err)
 			}
+			assert.True(t, z.initialized)
 		})
 	}
 }
@@ -132,11 +141,12 @@ func TestZapierIntegration_GetZaps(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	zaps, err := z.GetZaps(ctx)
@@ -151,11 +161,12 @@ func TestZapierIntegration_GetZapDetails(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	zap, err := z.GetZapDetails(ctx, "123")
@@ -169,11 +180,12 @@ func TestZapierIntegration_GetTasksMetrics(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	metrics, err := z.GetTasksMetrics(ctx, "month")
@@ -188,11 +200,12 @@ func TestZapierIntegration_GetAccountInfo(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	account, err := z.GetAccountInfo(ctx)
@@ -237,8 +250,10 @@ func TestZapierIntegration_Validate(t *testing.T) {
 			if tt.baseURL != "" {
 				config["base_url"] = tt.baseURL
 			}
-			
-			z.Initialize(config)
+
+			if err := z.Initialize(config); err != nil {
+				t.Fatalf("Failed to initialize Zapier integration: %v", err)
+			}
 			err := z.Validate()
 			if tt.wantError {
 				assert.Error(t, err)
@@ -254,14 +269,15 @@ func TestZapierIntegration_UnauthorizedRequest(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "wrong-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
-	_, err = z.GetZaps(ctx)
+	_, err := z.GetZaps(ctx)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "401")
 }
@@ -271,14 +287,15 @@ func TestZapierIntegration_NotFoundRequest(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
-	_, err = z.GetZapDetails(ctx, "nonexistent")
+	_, err := z.GetZapDetails(ctx, "nonexistent")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "404")
 }
@@ -288,17 +305,18 @@ func TestZapierIntegration_ContextTimeout(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Nanosecond)
 	defer cancel()
-	
+
 	time.Sleep(1 * time.Millisecond) // Ensure timeout occurs
-	_, err = z.GetZaps(ctx)
+	_, err := z.GetZaps(ctx)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "context deadline exceeded")
 }
@@ -308,14 +326,15 @@ func TestZapierIntegration_ToggleZap(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
-	err = z.ToggleZap(ctx, "123", true)
+	err := z.ToggleZap(ctx, "123", true)
 	require.NoError(t, err)
 }
 
@@ -324,11 +343,12 @@ func TestZapierIntegration_CreateZap(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	zapID, err := z.CreateZap(ctx, "New Test Zap", "Test Description")
@@ -341,11 +361,12 @@ func TestZapierIntegration_GetFolders(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	folders, err := z.GetFolders(ctx)
@@ -358,11 +379,12 @@ func TestZapierIntegration_CreateFolder(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	folderID, err := z.CreateFolder(ctx, "Test Folder", "")
@@ -375,11 +397,12 @@ func TestZapierIntegration_GetConnectedApps(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	apps, err := z.GetConnectedApps(ctx)
@@ -392,11 +415,12 @@ func TestZapierIntegration_GetRecentTasks(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	tasks, err := z.GetRecentTasks(ctx, 10)
@@ -409,11 +433,12 @@ func TestZapierIntegration_GetErroredTasks(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	tasks, err := z.GetErroredTasks(ctx, 10)
@@ -426,14 +451,15 @@ func TestZapierIntegration_RetryTask(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
-	err = z.RetryTask(ctx, "task123")
+	err := z.RetryTask(ctx, "task123")
 	require.NoError(t, err)
 }
 
@@ -442,11 +468,12 @@ func TestZapierIntegration_GetNotifications(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	notifications, err := z.GetNotifications(ctx, 10)
@@ -459,14 +486,15 @@ func TestZapierIntegration_MarkNotificationAsRead(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
-	err = z.MarkNotificationAsRead(ctx, "notif123")
+	err := z.MarkNotificationAsRead(ctx, "notif123")
 	require.NoError(t, err)
 }
 
@@ -475,11 +503,12 @@ func TestZapierIntegration_CreateWebhook(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	webhook, err := z.CreateWebhook(ctx, "Test Webhook")
@@ -492,14 +521,15 @@ func TestZapierIntegration_DeleteWebhook(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
-	err = z.DeleteWebhook(ctx, "webhook123")
+	err := z.DeleteWebhook(ctx, "webhook123")
 	require.NoError(t, err)
 }
 
@@ -508,17 +538,18 @@ func TestZapierIntegration_TestWebhook(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
 	payload := map[string]interface{}{
 		"test": "data",
 	}
-	err = z.TestWebhook(ctx, "webhook123", payload)
+	err := z.TestWebhook(ctx, "webhook123", payload)
 	require.NoError(t, err)
 }
 
@@ -527,14 +558,15 @@ func TestZapierIntegration_MoveZapToFolder(t *testing.T) {
 	defer server.Close()
 
 	z := NewZapierIntegration("test")
-	err := z.Initialize(map[string]interface{}{
+	if err := z.Initialize(map[string]interface{}{
 		"api_key":  "test-api-key",
 		"base_url": server.URL,
-	})
-	require.NoError(t, err)
+	}); err != nil {
+		t.Fatalf("Failed to initialize Zapier integration: %v", err)
+	}
 
 	ctx := context.Background()
-	err = z.MoveZapToFolder(ctx, "zap123", "folder123")
+	err := z.MoveZapToFolder(ctx, "zap123", "folder123")
 	require.NoError(t, err)
 }
 
@@ -549,7 +581,10 @@ func init() {
 			}
 		case "/zaps/create":
 			if r.Method == http.MethodPost {
-				json.NewEncoder(w).Encode(map[string]string{"id": "new-zap-123"})
+				if err := json.NewEncoder(w).Encode(map[string]string{"id": "new-zap-123"}); err != nil {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
 			}
 		case "/folders":
 			folders := []ZapierFolder{
@@ -561,9 +596,15 @@ func init() {
 					ZapCount:  5,
 				},
 			}
-			json.NewEncoder(w).Encode(folders)
+			if err := json.NewEncoder(w).Encode(folders); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 		case "/folders/create":
-			json.NewEncoder(w).Encode(map[string]string{"id": "new-folder-123"})
+			if err := json.NewEncoder(w).Encode(map[string]string{"id": "new-folder-123"}); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 		case "/apps":
 			apps := []ZapierApp{
 				{
@@ -575,7 +616,10 @@ func init() {
 					ConnectedAt: time.Now(),
 				},
 			}
-			json.NewEncoder(w).Encode(apps)
+			if err := json.NewEncoder(w).Encode(apps); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 		case "/tasks/recent":
 			fallthrough
 		case "/tasks/errored":
@@ -587,7 +631,10 @@ func init() {
 					Duration: 1000,
 				},
 			}
-			json.NewEncoder(w).Encode(tasks)
+			if err := json.NewEncoder(w).Encode(tasks); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 		case "/tasks/retry":
 			w.WriteHeader(http.StatusOK)
 		case "/notifications":
@@ -598,7 +645,10 @@ func init() {
 					Message: "Test notification",
 				},
 			}
-			json.NewEncoder(w).Encode(notifications)
+			if err := json.NewEncoder(w).Encode(notifications); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 		case "/notifications/mark-read":
 			w.WriteHeader(http.StatusOK)
 		case "/webhooks":
@@ -606,11 +656,14 @@ func init() {
 		case "/webhooks/create":
 			webhook := &ZapierWebhook{
 				ID:          "webhook1",
-				URL:        "https://test.com/webhook",
+				URL:         "https://test.com/webhook",
 				Description: "Test webhook",
 				CreatedAt:   time.Now(),
 			}
-			json.NewEncoder(w).Encode(webhook)
+			if err := json.NewEncoder(w).Encode(webhook); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 		case "/webhooks/delete":
 			w.WriteHeader(http.StatusOK)
 		case "/webhooks/test":

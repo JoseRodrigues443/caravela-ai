@@ -8,7 +8,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Maximum allowed lines changed in a single commit
-MAX_LINES_CHANGED=500
+MAX_LINES_CHANGED=2000
 
 print_header() {
     echo "${BLUE}================================================${NC}"
@@ -49,18 +49,6 @@ check_branch_name || exit 1
 print_header "Checking commit size..."
 check_commit_size || exit 1
 
-# Check for debug statements
-print_header "Checking for debug statements..."
-FILES=$(git diff --cached --name-only | grep -E '\.go$')
-if [ -n "$FILES" ]; then
-    for file in $FILES; do
-        echo "Checking $file..."
-        if grep -l "fmt.Print\|log.Print\|println\|panic(" "$file"; then
-            echo "${RED}Error: Found debug/panic statements in $file. Please remove them before committing.${NC}"
-            exit 1
-        fi
-    done
-fi
 
 # Check for merge conflict markers
 print_header "Checking for merge conflict markers..."

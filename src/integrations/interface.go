@@ -62,7 +62,7 @@ type GenericNotification struct {
 	Content   string            `json:"content"`
 	CreatedAt string            `json:"createdAt"`
 	URL       string            `json:"url,omitempty"`
-	IsRead    bool             `json:"isRead"`
+	IsRead    bool              `json:"isRead"`
 	Source    string            `json:"source"` // e.g., "github", "slack", etc.
 	Metadata  map[string]string `json:"metadata,omitempty"`
 }
@@ -164,7 +164,7 @@ type GenericChannel struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Description string            `json:"description,omitempty"`
-	IsPrivate   bool             `json:"isPrivate"`
+	IsPrivate   bool              `json:"isPrivate"`
 	Members     []*GenericUser    `json:"members,omitempty"`
 	CreatedAt   string            `json:"createdAt"`
 	UpdatedAt   string            `json:"updatedAt,omitempty"`

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -413,7 +412,7 @@ func (z *ZapierIntegration) ShareZapWithUser(ctx context.Context, zapID string, 
 	requestBody := map[string]string{
 		"email": userEmail,
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request body: %w", err)
@@ -529,7 +528,7 @@ func (z *ZapierIntegration) CloneZap(ctx context.Context, zapID string, newTitle
 	requestBody := map[string]string{
 		"title": newTitle,
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request body: %w", err)
@@ -615,7 +614,7 @@ func (z *ZapierIntegration) TriggerZap(ctx context.Context, zapID string, data m
 // NewZapierIntegration creates a new Zapier integration instance
 func NewZapierIntegration(name string) *ZapierIntegration {
 	return &ZapierIntegration{
-		Name:   name,
+		Name:    name,
 		BaseURL: "https://api.zapier.com/v1",
 	}
 }
@@ -743,11 +742,11 @@ func (z *ZapierIntegration) ToggleZap(ctx context.Context, zapID string, enable 
 	if enable {
 		status = "on"
 	}
-	
+
 	requestBody := map[string]string{
 		"status": status,
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request body: %w", err)
@@ -779,7 +778,7 @@ func (z *ZapierIntegration) CreateZap(ctx context.Context, title string, descrip
 		"description": description,
 		"status":      "draft", // New Zaps are created as drafts
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request body: %w", err)
@@ -843,11 +842,11 @@ func (z *ZapierIntegration) CreateFolder(ctx context.Context, name string, paren
 	requestBody := map[string]string{
 		"name": name,
 	}
-	
+
 	if parentID != "" {
 		requestBody["parentId"] = parentID
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request body: %w", err)
@@ -1151,7 +1150,7 @@ func (z *ZapierIntegration) MarkNotificationAsRead(ctx context.Context, notifica
 	requestBody := map[string]bool{
 		"isRead": true,
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request body: %w", err)
@@ -1181,7 +1180,7 @@ func (z *ZapierIntegration) CreateWebhook(ctx context.Context, description strin
 	requestBody := map[string]string{
 		"description": description,
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal request body: %w", err)
@@ -1289,7 +1288,7 @@ func (z *ZapierIntegration) MoveZapToFolder(ctx context.Context, zapID string, f
 	requestBody := map[string]string{
 		"folderId": folderID,
 	}
-	
+
 	bodyBytes, err := json.Marshal(requestBody)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request body: %w", err)

@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/JoseRodrigues443/caravela-ai/pkg/utils"
+	"caravela-ai/src/pkg/utils"
+
 	"github.com/spf13/cobra"
 )
 

@@ -1,12 +1,13 @@
 package database
 
 import (
+	"caravela-ai/src/core/crypto"
 	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/JoseRodrigues443/caravela-ai/src/core/crypto"
+	_ "github.com/mattn/go-sqlite3"
 )
 
 // SQLiteStore implements the DataStore interface using SQLite
@@ -62,36 +63,39 @@ func (s *SQLiteStore) initialize() error {
 		return fmt.Errorf("failed to create users table: %w", err)
 	}
 
-	// Create credentials table
-	_, err = s.db.Exec(`
-	CREATE TABLE IF NOT EXISTS credentials (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		user_id INTEGER NOT NULL,
-		service_name TEXT NOT NULL,
-		key_id TEXT NOT NULL,
-		secret_data BLOB NOT NULL,
-		created_at TIMESTAMP NOT NULL,
-		updated_at TIMESTAMP NOT NULL,
-		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-		UNIQUE (user_id, service_name)
-	)`)
-	if err != nil {
-		return fmt.Errorf("failed to create credentials table: %w", err)
-	}
-
-	// Create services table
+	// Create services table with type and config
 	_, err = s.db.Exec(`
 	CREATE TABLE IF NOT EXISTS services (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT UNIQUE NOT NULL,
+		type TEXT NOT NULL,
+		name TEXT NOT NULL,
 		description TEXT NOT NULL,
 		endpoint TEXT NOT NULL,
 		active BOOLEAN NOT NULL DEFAULT 1,
+		config BLOB,
 		created_at TIMESTAMP NOT NULL,
-		updated_at TIMESTAMP NOT NULL
+		updated_at TIMESTAMP NOT NULL,
+		UNIQUE (type, name)
 	)`)
 	if err != nil {
 		return fmt.Errorf("failed to create services table: %w", err)
+	}
+
+	// Create credentials table with service instance reference
+	_, err = s.db.Exec(`
+	CREATE TABLE IF NOT EXISTS credentials (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		service_id INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		secret_data BLOB NOT NULL,
+		created_at TIMESTAMP NOT NULL,
+		updated_at TIMESTAMP NOT NULL,
+		FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE,
+		UNIQUE (service_id, name)
+	)`)
+	if err != nil {
+		return fmt.Errorf("failed to create credentials table: %w", err)
 	}
 
 	return nil
@@ -172,11 +176,145 @@ func (s *SQLiteStore) DeleteUser(id int64) error {
 	return nil
 }
 
+// Service operations
+func (s *SQLiteStore) GetServices() ([]Service, error) {
+	query := `SELECT id, type, name, description, endpoint, active, config, created_at, updated_at FROM services`
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get services: %w", err)
+	}
+	defer rows.Close()
+
+	var services []Service
+	for rows.Next() {
+		var service Service
+		err := rows.Scan(
+			&service.ID, &service.Type, &service.Name, &service.Description,
+			&service.Endpoint, &service.Active, &service.Config,
+			&service.CreatedAt, &service.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan service row: %w", err)
+		}
+		services = append(services, service)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating service rows: %w", err)
+	}
+
+	return services, nil
+}
+
+func (s *SQLiteStore) GetServicesByType(serviceType string) ([]Service, error) {
+	query := `SELECT id, type, name, description, endpoint, active, config, created_at, updated_at 
+			  FROM services WHERE type = ?`
+	rows, err := s.db.Query(query, serviceType)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get services by type: %w", err)
+	}
+	defer rows.Close()
+
+	var services []Service
+	for rows.Next() {
+		var service Service
+		err := rows.Scan(
+			&service.ID, &service.Type, &service.Name, &service.Description,
+			&service.Endpoint, &service.Active, &service.Config,
+			&service.CreatedAt, &service.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan service row: %w", err)
+		}
+		services = append(services, service)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating service rows: %w", err)
+	}
+
+	return services, nil
+}
+
+func (s *SQLiteStore) GetServiceByID(id int64) (*Service, error) {
+	query := `SELECT id, type, name, description, endpoint, active, config, created_at, updated_at 
+			  FROM services WHERE id = ?`
+	row := s.db.QueryRow(query, id)
+
+	var service Service
+	err := row.Scan(
+		&service.ID, &service.Type, &service.Name, &service.Description,
+		&service.Endpoint, &service.Active, &service.Config,
+		&service.CreatedAt, &service.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil // Service not found
+		}
+		return nil, fmt.Errorf("failed to get service: %w", err)
+	}
+
+	return &service, nil
+}
+
+func (s *SQLiteStore) CreateService(service *Service) error {
+	now := time.Now()
+	service.CreatedAt = now
+	service.UpdatedAt = now
+
+	query := `INSERT INTO services (type, name, description, endpoint, active, config, created_at, updated_at) 
+			  VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	result, err := s.db.Exec(
+		query,
+		service.Type, service.Name, service.Description,
+		service.Endpoint, service.Active, service.Config,
+		service.CreatedAt, service.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create service: %w", err)
+	}
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("failed to get service ID: %w", err)
+	}
+	service.ID = id
+
+	return nil
+}
+
+func (s *SQLiteStore) UpdateService(service *Service) error {
+	service.UpdatedAt = time.Now()
+
+	query := `UPDATE services SET type = ?, name = ?, description = ?, endpoint = ?, 
+			  active = ?, config = ?, updated_at = ? WHERE id = ?`
+	_, err := s.db.Exec(
+		query,
+		service.Type, service.Name, service.Description,
+		service.Endpoint, service.Active, service.Config,
+		service.UpdatedAt, service.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update service: %w", err)
+	}
+
+	return nil
+}
+
+func (s *SQLiteStore) DeleteService(id int64) error {
+	query := `DELETE FROM services WHERE id = ?`
+	_, err := s.db.Exec(query, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete service: %w", err)
+	}
+	return nil
+}
+
 // Credential operations
-func (s *SQLiteStore) GetCredentialsByUserID(userID int64) ([]Credential, error) {
-	query := `SELECT id, user_id, service_name, key_id, secret_data, created_at, updated_at 
-				FROM credentials WHERE user_id = ?`
-	rows, err := s.db.Query(query, userID)
+func (s *SQLiteStore) GetCredentialsByServiceID(serviceID int64) ([]Credential, error) {
+	query := `SELECT id, service_id, name, description, secret_data, created_at, updated_at 
+			  FROM credentials WHERE service_id = ?`
+	rows, err := s.db.Query(query, serviceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get credentials: %w", err)
 	}
@@ -185,22 +323,13 @@ func (s *SQLiteStore) GetCredentialsByUserID(userID int64) ([]Credential, error)
 	var credentials []Credential
 	for rows.Next() {
 		var cred Credential
-		var encryptedData string
 		err := rows.Scan(
-			&cred.ID, &cred.UserID, &cred.ServiceName,
-			&cred.KeyID, &encryptedData, &cred.CreatedAt, &cred.UpdatedAt,
+			&cred.ID, &cred.ServiceID, &cred.Name, &cred.Description,
+			&cred.SecretData, &cred.CreatedAt, &cred.UpdatedAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan credential row: %w", err)
 		}
-
-		// Decrypt the secret data
-		decryptedData, err := s.encryptor.DecryptString(encryptedData)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decrypt credential data: %w", err)
-		}
-		cred.SecretData = []byte(decryptedData)
-
 		credentials = append(credentials, cred)
 	}
 
@@ -212,15 +341,14 @@ func (s *SQLiteStore) GetCredentialsByUserID(userID int64) ([]Credential, error)
 }
 
 func (s *SQLiteStore) GetCredentialByID(id int64) (*Credential, error) {
-	query := `SELECT id, user_id, service_name, key_id, secret_data, created_at, updated_at 
-				FROM credentials WHERE id = ?`
+	query := `SELECT id, service_id, name, description, secret_data, created_at, updated_at 
+			  FROM credentials WHERE id = ?`
 	row := s.db.QueryRow(query, id)
 
 	var cred Credential
-	var encryptedData string
 	err := row.Scan(
-		&cred.ID, &cred.UserID, &cred.ServiceName,
-		&cred.KeyID, &encryptedData, &cred.CreatedAt, &cred.UpdatedAt,
+		&cred.ID, &cred.ServiceID, &cred.Name, &cred.Description,
+		&cred.SecretData, &cred.CreatedAt, &cred.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -228,13 +356,6 @@ func (s *SQLiteStore) GetCredentialByID(id int64) (*Credential, error) {
 		}
 		return nil, fmt.Errorf("failed to get credential: %w", err)
 	}
-
-	// Decrypt the secret data
-	decryptedData, err := s.encryptor.DecryptString(encryptedData)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt credential data: %w", err)
-	}
-	cred.SecretData = []byte(decryptedData)
 
 	return &cred, nil
 }
@@ -244,17 +365,12 @@ func (s *SQLiteStore) CreateCredential(cred *Credential) error {
 	cred.CreatedAt = now
 	cred.UpdatedAt = now
 
-	// Encrypt the secret data
-	encryptedData, err := s.encryptor.EncryptString(string(cred.SecretData))
-	if err != nil {
-		return fmt.Errorf("failed to encrypt credential data: %w", err)
-	}
-
-	query := `INSERT INTO credentials (user_id, service_name, key_id, secret_data, created_at, updated_at) 
-				VALUES (?, ?, ?, ?, ?, ?)`
+	query := `INSERT INTO credentials (service_id, name, description, secret_data, created_at, updated_at) 
+			  VALUES (?, ?, ?, ?, ?, ?)`
 	result, err := s.db.Exec(
 		query,
-		cred.UserID, cred.ServiceName, cred.KeyID, encryptedData, cred.CreatedAt, cred.UpdatedAt,
+		cred.ServiceID, cred.Name, cred.Description,
+		cred.SecretData, cred.CreatedAt, cred.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create credential: %w", err)
@@ -272,16 +388,12 @@ func (s *SQLiteStore) CreateCredential(cred *Credential) error {
 func (s *SQLiteStore) UpdateCredential(cred *Credential) error {
 	cred.UpdatedAt = time.Now()
 
-	// Encrypt the secret data
-	encryptedData, err := s.encryptor.EncryptString(string(cred.SecretData))
-	if err != nil {
-		return fmt.Errorf("failed to encrypt credential data: %w", err)
-	}
-
-	query := `UPDATE credentials SET service_name = ?, key_id = ?, secret_data = ?, updated_at = ? WHERE id = ?`
-	_, err = s.db.Exec(
+	query := `UPDATE credentials SET name = ?, description = ?, secret_data = ?, updated_at = ? 
+			  WHERE id = ?`
+	_, err := s.db.Exec(
 		query,
-		cred.ServiceName, cred.KeyID, encryptedData, cred.UpdatedAt, cred.ID,
+		cred.Name, cred.Description, cred.SecretData,
+		cred.UpdatedAt, cred.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update credential: %w", err)
@@ -296,54 +408,5 @@ func (s *SQLiteStore) DeleteCredential(id int64) error {
 	if err != nil {
 		return fmt.Errorf("failed to delete credential: %w", err)
 	}
-
 	return nil
-}
-
-// Service operations
-func (s *SQLiteStore) GetServices() ([]Service, error) {
-	query := `SELECT id, name, description, endpoint, active, created_at, updated_at FROM services`
-	rows, err := s.db.Query(query)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get services: %w", err)
-	}
-	defer rows.Close()
-
-	var services []Service
-	for rows.Next() {
-		var service Service
-		err := rows.Scan(
-			&service.ID, &service.Name, &service.Description,
-			&service.Endpoint, &service.Active, &service.CreatedAt, &service.UpdatedAt,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to scan service row: %w", err)
-		}
-		services = append(services, service)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating service rows: %w", err)
-	}
-
-	return services, nil
-}
-
-func (s *SQLiteStore) GetServiceByID(id int64) (*Service, error) {
-	query := `SELECT id, name, description, endpoint, active, created_at, updated_at FROM services WHERE id = ?`
-	row := s.db.QueryRow(query, id)
-
-	var service Service
-	err := row.Scan(
-		&service.ID, &service.Name, &service.Description,
-		&service.Endpoint, &service.Active, &service.CreatedAt, &service.UpdatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil // Service not found
-		}
-		return nil, fmt.Errorf("failed to get service: %w", err)
-	}
-
-	return &service, nil
 }
