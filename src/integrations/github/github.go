@@ -953,3 +953,70 @@ func NewGitHubIntegration(name string) *GitHubIntegration {
 		Name: name,
 	}
 }
+
+// GetUsers implements the Integration interface
+func (g *GitHubIntegration) GetUsers(ctx context.Context) ([]GenericUser, error) {
+	// This would need to be implemented based on GitHub's API
+	// For now, return empty slice
+	return []GenericUser{}, nil
+}
+
+// GetIssues implements the Integration interface
+func (g *GitHubIntegration) GetIssues(ctx context.Context) ([]GenericIssue, error) {
+	issues, err := g.GetAssignedIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]GenericIssue, len(issues))
+	for i, issue := range issues {
+		result[i] = g.ToGenericIssue(issue)
+	}
+	return result, nil
+}
+
+// GetPullRequests implements the Integration interface
+func (g *GitHubIntegration) GetPullRequests(ctx context.Context) ([]GenericPullRequest, error) {
+	prs, err := g.GetPullRequestsNeedingReview(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]GenericPullRequest, len(prs))
+	for i, pr := range prs {
+		result[i] = g.ToGenericPullRequest(pr)
+	}
+	return result, nil
+}
+
+// GetWorkItems implements the Integration interface
+func (g *GitHubIntegration) GetWorkItems(ctx context.Context) ([]GenericWorkItem, error) {
+	// GitHub doesn't have a direct work item concept
+	return []GenericWorkItem{}, nil
+}
+
+// GetNotifications implements the Integration interface
+func (g *GitHubIntegration) GetNotifications(ctx context.Context) ([]GenericNotification, error) {
+	alerts, err := g.GetSecurityAlerts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]GenericNotification, len(alerts))
+	for i, alert := range alerts {
+		result[i] = g.ToGenericNotification(alert)
+	}
+	return result, nil
+}
+
+// GetMessages implements the Integration interface
+func (g *GitHubIntegration) GetMessages(ctx context.Context) ([]GenericMessage, error) {
+	// GitHub doesn't have a direct message concept
+	return []GenericMessage{}, nil
+}
+
+// GetChannels implements the Integration interface
+func (g *GitHubIntegration) GetChannels(ctx context.Context) ([]GenericChannel, error) {
+	// GitHub doesn't have a direct channel concept
+	return []GenericChannel{}, nil
+}
