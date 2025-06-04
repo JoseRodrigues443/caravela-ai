@@ -11,6 +11,10 @@ install:
 dev:
 	pnpm tauri dev
 
+# Development
+web:
+	pnpm dev
+
 # Build for production
 build:
 	pnpm tauri build

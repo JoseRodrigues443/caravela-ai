@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev fmt setup
+.PHONY: all build run test clean lint deps dev-tools dev fmt setup submodule-init submodule-update
 
 # Default target
 all: deps build
@@ -90,18 +90,28 @@ help:
 	@echo "  make <target>"
 	@echo ""
 	@echo "Targets:"
-	@echo "  all         Build the application (default)"
-	@echo "  build       Build the application"
-	@echo "  run         Run the application"
-	@echo "  test        Run tests"
-	@echo "  test-cover  Run tests with coverage"
-	@echo "  clean       Clean build artifacts"
-	@echo "  lint        Run linters"
-	@echo "  fmt         Format code"
-	@echo "  deps        Install dependencies"
-	@echo "  setup       Setup development environment (including Git hooks)"
-	@echo "  dev         Start development environment"
-	@echo "  db-migrate  Run database migrations"
-	@echo "  docs        Generate documentation"
-	@echo "  version     Print version information"
-	@echo "  help        Print this help message"
+	@echo "  all             Build the application (default)"
+	@echo "  build           Build the application"
+	@echo "  run             Run the application"
+	@echo "  test            Run tests"
+	@echo "  test-cover      Run tests with coverage"
+	@echo "  clean           Clean build artifacts"
+	@echo "  lint            Run linters"
+	@echo "  fmt             Format code"
+	@echo "  deps            Install dependencies"
+	@echo "  setup           Setup development environment (including Git hooks)"
+	@echo "  dev             Start development environment"
+	@echo "  db-migrate      Run database migrations"
+	@echo "  docs            Generate documentation"
+	@echo "  version         Print version information"
+	@echo "  submodule-init  Initialize Git submodules"
+	@echo "  submodule-update Update Git submodules to their latest commits"
+	@echo "  help            Print this help message"
+
+# Submodule operations
+submodule-init:
+	git submodule init
+	git submodule update --init --recursive
+
+submodule-update:
+	git submodule update --remote --merge
