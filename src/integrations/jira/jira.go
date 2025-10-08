@@ -1,6 +1,8 @@
 package integrations
 
 import (
+	"caravela-ai/src/integrations"
+	fakergenerator "caravela-ai/src/integrations/faker"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ type JiraIntegration struct {
 	ProjectKeys []string
 	client      *jira.Client
 	initialized bool
+	dryRun      bool
 }
 
 // JiraIssue represents a Jira issue
@@ -166,6 +169,11 @@ func (j *JiraIntegration) Validate() error {
 // GetType returns the type of the integration
 func (j *JiraIntegration) GetType() string {
 	return "jira"
+}
+
+// SetDryRun sets the dry run mode for the integration
+func (j *JiraIntegration) SetDryRun(dryRun bool) {
+	j.dryRun = dryRun
 }
 
 // GetAssignedIssues fetches issues assigned to the user
@@ -463,8 +471,8 @@ func (j *JiraIntegration) GetUserWorklog(ctx context.Context, daysAgo int) ([]Wo
 	return worklogEntries, nil
 }
 
-// GetNotifications fetches user notifications
-func (j *JiraIntegration) GetNotifications(ctx context.Context, onlyUnread bool) ([]Notification, error) {
+// GetJiraNotifications fetches user notifications
+func (j *JiraIntegration) GetJiraNotifications(ctx context.Context, onlyUnread bool) ([]Notification, error) {
 	if err := j.Validate(); err != nil {
 		return nil, err
 	}
@@ -698,4 +706,102 @@ func NewJiraIntegration(name string) *JiraIntegration {
 	return &JiraIntegration{
 		Name: name,
 	}
+}
+
+// Interface implementations
+
+// GetUsers implements the Integration interface
+func (j *JiraIntegration) GetUsers(ctx context.Context) ([]integrations.GenericUser, error) {
+	if j.dryRun {
+		return fakergenerator.GenerateFakeUsers(5), nil
+	}
+	// Implementation would fetch real Jira users
+	return []integrations.GenericUser{}, nil
+}
+
+// GetIssues implements the Integration interface
+func (j *JiraIntegration) GetIssues(ctx context.Context) ([]integrations.GenericIssue, error) {
+	if j.dryRun {
+		return fakergenerator.GenerateFakeIssues(10, "jira"), nil
+	}
+	// Implementation would fetch real Jira issues
+	issues, err := j.GetAssignedIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Convert to generic issues
+	result := make([]integrations.GenericIssue, len(issues))
+	for i, issue := range issues {
+		result[i] = j.ToGenericIssue(issue)
+	}
+	return result, nil
+}
+
+// GetPullRequests implements the Integration interface
+func (j *JiraIntegration) GetPullRequests(ctx context.Context) ([]integrations.GenericPullRequest, error) {
+	if j.dryRun {
+		return fakergenerator.GenerateFakePullRequests(3, "jira"), nil
+	}
+	// Jira doesn't have pull requests
+	return []integrations.GenericPullRequest{}, nil
+}
+
+// GetWorkItems implements the Integration interface
+func (j *JiraIntegration) GetWorkItems(ctx context.Context) ([]integrations.GenericWorkItem, error) {
+	if j.dryRun {
+		return fakergenerator.GenerateFakeWorkItems(10, "jira"), nil
+	}
+	// Implementation would fetch real Jira work items
+	return []integrations.GenericWorkItem{}, nil
+}
+
+// GetNotifications implements the Integration interface for generic notifications
+func (j *JiraIntegration) GetNotifications(ctx context.Context) ([]integrations.GenericNotification, error) {
+	if j.dryRun {
+		return fakergenerator.GenerateFakeNotifications(5, "jira"), nil
+	}
+	
+	// Get Jira-specific notifications and convert them to generic format
+	jiraNotifs, err := j.getJiraNotifications(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	
+	// Convert to generic notifications
+	result := make([]integrations.GenericNotification, len(jiraNotifs))
+	for i, notif := range jiraNotifs {
+		result[i] = integrations.GenericNotification{
+			ID:        notif.ID,
+			Type:      "jira_notification",
+			Title:     notif.Title,
+			Content:   notif.Content,
+			CreatedAt: notif.CreatedAt.Format(time.RFC3339),
+			URL:       notif.URL,
+			IsRead:    notif.IsRead,
+			Source:    "jira",
+		}
+	}
+	
+	return result, nil
+}
+
+// getJiraNotifications is the renamed original GetNotifications
+func (j *JiraIntegration) getJiraNotifications(ctx context.Context, onlyUnread bool) ([]Notification, error) {
+
+// GetMessages implements the Integration interface
+func (j *JiraIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
+	if j.dryRun {
+		return fakergenerator.GenerateFakeMessages(5, "jira"), nil
+	}
+	// Jira doesn't have messages
+	return []integrations.GenericMessage{}, nil
+}
+
+// GetChannels implements the Integration interface
+func (j *JiraIntegration) GetChannels(ctx context.Context) ([]integrations.GenericChannel, error) {
+	if j.dryRun {
+		return fakergenerator.GenerateFakeChannels(3, "jira"), nil
+	}
+	// Jira doesn't have channels
+	return []integrations.GenericChannel{}, nil
 }

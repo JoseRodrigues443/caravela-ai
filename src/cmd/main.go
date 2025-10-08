@@ -23,11 +23,11 @@ func main() {
 }
 
 var rootCmd = &cobra.Command{
-	Use:   "myproject",
-	Short: "A CLI tool for managing credentials and services",
-	Long: `A Command Line Interface (CLI) for managing credentials and services.
-It provides functionalities for users to manage their API keys, service configurations,
-and other credentials securely.`,
+	Use:   "caravela-ai",
+	Short: "A CLI tool for managing integrations and data collection",
+	Long: `Caravela AI - A Command Line Interface for managing service integrations and data collection.
+It provides functionalities for users to register services, manage credentials,
+and run data collection pipelines from various sources like GitHub, Slack, Jira, etc.`,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		// Setup logging based on verbose flag
 		if verbose {
@@ -54,6 +54,8 @@ func init() {
 	rootCmd.AddCommand(credentialCmd)
 	rootCmd.AddCommand(serviceCmd)
 	rootCmd.AddCommand(versionCmd)
+	rootCmd.AddCommand(registerCmd)
+	rootCmd.AddCommand(runCmd)
 }
 
 // versionCmd represents the version command
@@ -61,7 +63,7 @@ var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print the version number",
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("MyProject v0.1.0")
+		fmt.Println("Caravela AI v0.1.0")
 	},
 }
 
