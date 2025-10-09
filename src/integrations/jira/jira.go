@@ -760,13 +760,13 @@ func (j *JiraIntegration) GetNotifications(ctx context.Context) ([]integrations.
 	if j.dryRun {
 		return fakergenerator.GenerateFakeNotifications(5, "jira"), nil
 	}
-	
+
 	// Get Jira-specific notifications and convert them to generic format
 	jiraNotifs, err := j.getJiraNotifications(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Convert to generic notifications
 	result := make([]integrations.GenericNotification, len(jiraNotifs))
 	for i, notif := range jiraNotifs {
@@ -781,12 +781,14 @@ func (j *JiraIntegration) GetNotifications(ctx context.Context) ([]integrations.
 			Source:    "jira",
 		}
 	}
-	
+
 	return result, nil
 }
 
 // getJiraNotifications is the renamed original GetNotifications
 func (j *JiraIntegration) getJiraNotifications(ctx context.Context, onlyUnread bool) ([]Notification, error) {
+	return j.GetJiraNotifications(ctx, onlyUnread)
+}
 
 // GetMessages implements the Integration interface
 func (j *JiraIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
@@ -804,4 +806,9 @@ func (j *JiraIntegration) GetChannels(ctx context.Context) ([]integrations.Gener
 	}
 	// Jira doesn't have channels
 	return []integrations.GenericChannel{}, nil
+}
+
+func init() {
+	// Register this integration with the registry
+	integrations.RegisterIntegration("jira", &JiraIntegration{})
 }

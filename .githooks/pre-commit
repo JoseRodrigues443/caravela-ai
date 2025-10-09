@@ -53,7 +53,8 @@ check_commit_size || exit 1
 # Check for merge conflict markers
 print_header "Checking for merge conflict markers..."
 # Exclude the pre-commit hook itself from the check
-if git diff --cached --name-only | grep -v "pre-commit" | xargs git diff --cached | grep -E '^\+.*(<<<<<<<|=======|>>>>>>>)'; then
+# More precise pattern: match conflict markers at the start of lines, not inside strings
+if git diff --cached --name-only | grep -v "pre-commit" | xargs git diff --cached | grep -E '^\+(<<<<<<< |=======\s*$|>>>>>>> )'; then
     echo "${RED}Error: Found merge conflict markers. Please resolve conflicts before committing.${NC}"
     exit 1
 fi

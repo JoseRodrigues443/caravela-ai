@@ -12,6 +12,16 @@ func InitializeSchema(db *sql.DB) error {
 		return fmt.Errorf("failed to create local users table: %w", err)
 	}
 
+	// Create services table
+	if err := createServicesTable(db); err != nil {
+		return fmt.Errorf("failed to create services table: %w", err)
+	}
+
+	// Create credentials table
+	if err := createCredentialsTable(db); err != nil {
+		return fmt.Errorf("failed to create credentials table: %w", err)
+	}
+
 	// Create integration users table
 	if err := createIntegrationUsersTable(db); err != nil {
 		return fmt.Errorf("failed to create integration users table: %w", err)
@@ -76,6 +86,37 @@ func createLocalUsersTable(db *sql.DB) error {
 		last_login_at TIMESTAMP,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	)`)
+	return err
+}
+
+func createServicesTable(db *sql.DB) error {
+	_, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS services (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		type TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		endpoint TEXT NOT NULL,
+		active BOOLEAN DEFAULT TRUE,
+		config BLOB,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	)`)
+	return err
+}
+
+func createCredentialsTable(db *sql.DB) error {
+	_, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS credentials (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		service_id INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT,
+		secret_data BLOB NOT NULL,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
 	)`)
 	return err
 }

@@ -90,10 +90,13 @@ This command allows you to add integrations like GitHub, Slack, Jira, etc.`,
 		case "slack":
 			service.Endpoint = "https://slack.com/api"
 		case "jira":
-			if endpoint, ok := config["endpoint"].(string); ok {
+			// For Jira, use baseURL if available, otherwise use endpoint
+			if baseURL, ok := config["baseURL"].(string); ok {
+				service.Endpoint = baseURL
+			} else if endpoint, ok := config["endpoint"].(string); ok {
 				service.Endpoint = endpoint
 			} else {
-				return fmt.Errorf("jira requires 'endpoint' in config")
+				return fmt.Errorf("jira requires either 'baseURL' or 'endpoint' in config")
 			}
 		default:
 			return fmt.Errorf("unsupported service type: %s", serviceType)
@@ -122,6 +125,7 @@ func init() {
 	registerCmd.Flags().StringVar(&configFile, "config-file", "", "Path to service configuration JSON file")
 	registerCmd.Flags().BoolVar(&active, "active", true, "Whether the service is active")
 
-	registerCmd.MarkFlagRequired("name")
-	registerCmd.MarkFlagRequired("type")
+	// Mark required flags - errors are ignored here as they only occur with invalid flag names
+	_ = registerCmd.MarkFlagRequired("name")
+	_ = registerCmd.MarkFlagRequired("type")
 }

@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev fmt setup submodule-init submodule-update
+.PHONY: all build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update
 
 # Default target
 all: deps build
@@ -82,6 +82,48 @@ docs:
 version:
 	@echo $(VERSION)
 
+# Demo - Run full demonstration of CLI features
+demo:
+	@echo "Running Caravela AI Demo..."
+	@./demo.sh
+
+# View database in web browser
+db-view:
+	@echo "Opening database viewer in browser..."
+	@if command -v sqlite-web >/dev/null 2>&1; then \
+		sqlite-web demo.db; \
+	else \
+		echo ""; \
+		echo "❌ sqlite-web is not installed."; \
+		echo ""; \
+		echo "To install (choose one):"; \
+		echo "  • Using pipx (recommended):"; \
+		echo "    brew install pipx && pipx install sqlite-web"; \
+		echo ""; \
+		echo "  • Using uvx:"; \
+		echo "    uvx sqlite-web demo.db"; \
+		echo ""; \
+		echo "  • Using pip:"; \
+		echo "    pip install --user sqlite-web"; \
+		echo ""; \
+		echo "Then run: make db-view"; \
+		echo ""; \
+		echo "Alternative: Use DB Browser for SQLite (GUI)"; \
+		echo "  brew install --cask db-browser-for-sqlite"; \
+		echo ""; \
+		echo "Quick view: make db-query"; \
+		echo ""; \
+	fi
+
+# Quick database query (no installation required)
+db-query:
+	@echo "📊 Registered Services:"
+	@echo "======================"
+	@sqlite3 -column -header demo.db "SELECT id, name, type, CASE WHEN active=1 THEN '✓' ELSE '✗' END as active, endpoint FROM services;"
+	@echo ""
+	@echo "For full database exploration, see: DATABASE.md"
+	@echo "Or run: make db-view"
+
 # Help target
 help:
 	@echo "Caravela-AI Makefile"
@@ -102,6 +144,9 @@ help:
 	@echo "  setup           Setup development environment (including Git hooks)"
 	@echo "  dev             Start development environment"
 	@echo "  db-migrate      Run database migrations"
+	@echo "  db-view         Open database viewer in browser"
+	@echo "  db-query        Quick view of database contents"
+	@echo "  demo            Run full CLI demonstration"
 	@echo "  docs            Generate documentation"
 	@echo "  version         Print version information"
 	@echo "  submodule-init  Initialize Git submodules"

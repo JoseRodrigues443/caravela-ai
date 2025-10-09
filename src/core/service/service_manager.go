@@ -10,6 +10,11 @@ import (
 	"reflect"
 	"sync"
 	"time"
+
+	// Import integrations to ensure they register themselves
+	_ "caravela-ai/src/integrations/github"
+	_ "caravela-ai/src/integrations/jira"
+	_ "caravela-ai/src/integrations/slack"
 )
 
 // Manager handles service lifecycle and pipeline execution
@@ -101,21 +106,27 @@ func (m *Manager) ExecutePipelines(ctx context.Context, dryRun bool) error {
 
 	results := p.CollectData(ctx, dataTypes)
 
-	// Process results and store in database
+	// Process results and store in database (skip storage in dry-run mode)
 	var failures []error
+	var collected int
 	for result := range results {
 		if result.Error != nil {
 			failures = append(failures, fmt.Errorf("pipeline for source %s failed: %w", result.Source, result.Error))
 			continue
 		}
 
-		// Store the collected data based on its type
-		if err := m.storeCollectedData(result); err != nil {
-			failures = append(failures, fmt.Errorf("failed to store data from source %s: %w", result.Source, err))
+		collected++
+
+		// Only store data if not in dry-run mode
+		if !dryRun {
+			if err := m.storeCollectedData(result); err != nil {
+				failures = append(failures, fmt.Errorf("failed to store data from source %s: %w", result.Source, err))
+			}
 		}
 	}
 
-	if len(failures) > 0 {
+	// Return error if no data was collected
+	if collected == 0 && len(failures) > 0 {
 		return fmt.Errorf("pipeline execution had %d failures: %v", len(failures), failures)
 	}
 

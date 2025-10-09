@@ -1788,33 +1788,35 @@ func (s *SlackIntegration) GetNotifications(ctx context.Context) ([]integrations
 	if s.dryRun {
 		return fakergenerator.GenerateFakeNotifications(5, "slack"), nil
 	}
-	
+
 	// Get Slack-specific notifications and convert them to generic format
 	slackNotifs, err := s.getSlackNotifications(ctx)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Convert to generic notifications
 	result := make([]integrations.GenericNotification, len(slackNotifs))
 	for i, notif := range slackNotifs {
 		result[i] = integrations.GenericNotification{
 			ID:        notif.ID,
 			Type:      notif.Type,
-			Title:     "", // Slack notifications don't have titles
-			Content:   notif.Message,
+			Title:     notif.Channel,
+			Content:   notif.Text,
 			CreatedAt: notif.CreatedAt.Format(time.RFC3339),
-			URL:       notif.URL,
-			IsRead:    notif.IsRead,
+			URL:       notif.Link,
+			IsRead:    false, // Slack doesn't track read status in this structure
 			Source:    "slack",
 		}
 	}
-	
+
 	return result, nil
 }
 
 // getSlackNotifications is the renamed original GetNotifications
 func (s *SlackIntegration) getSlackNotifications(ctx context.Context) ([]SlackNotification, error) {
+	return s.GetSlackNotifications(ctx)
+}
 
 // GetMessages implements the Integration interface
 func (s *SlackIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
@@ -1832,4 +1834,9 @@ func (s *SlackIntegration) GetChannels(ctx context.Context) ([]integrations.Gene
 	}
 	// Implementation would fetch real Slack channels
 	return []integrations.GenericChannel{}, nil
+}
+
+func init() {
+	// Register this integration with the registry
+	integrations.RegisterIntegration("slack", &SlackIntegration{})
 }

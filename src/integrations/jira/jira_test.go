@@ -151,11 +151,11 @@ func TestJiraIntegration(t *testing.T) {
 	})
 
 	t.Run("GetNotifications", func(t *testing.T) {
-		notifications, err := jira.GetNotifications(ctx, true) // Only unread
+		notifications, err := jira.GetNotifications(ctx)
 		if err != nil {
 			t.Errorf("Error fetching notifications: %v", err)
 		}
-		t.Logf("Found %d unread notifications", len(notifications))
+		t.Logf("Found %d notifications", len(notifications))
 	})
 
 	t.Run("GetActiveSprints", func(t *testing.T) {
