@@ -68,7 +68,7 @@ func (m *Manager) GetActiveServices() ([]database.Service, error) {
 }
 
 // ExecutePipelines executes pipelines for all active services
-func (m *Manager) ExecutePipelines(ctx context.Context) error {
+func (m *Manager) ExecutePipelines(ctx context.Context, dryRun bool) error {
 	// Get active services
 	services, err := m.GetActiveServices()
 	if err != nil {
@@ -82,6 +82,8 @@ func (m *Manager) ExecutePipelines(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("failed to create integration for service %s: %w", service.Name, err)
 		}
+		// Set dry run mode on the integration
+		integration.SetDryRun(dryRun)
 		integrations = append(integrations, integration)
 	}
 

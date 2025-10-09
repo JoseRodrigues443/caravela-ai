@@ -11,6 +11,7 @@ type Integration interface {
 	Initialize(config map[string]interface{}) error
 	Validate() error
 	GetType() string
+	SetDryRun(dryRun bool) // Set dry run mode for testing
 
 	// Data collection methods
 	GetUsers(ctx context.Context) ([]GenericUser, error)

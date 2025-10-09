@@ -2,6 +2,7 @@ package integrations
 
 import (
 	"caravela-ai/src/integrations"
+	fakergenerator "caravela-ai/src/integrations/faker"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ type GitHubIntegration struct {
 	client        *graphql.Client
 	initialized   bool
 	config        map[string]interface{}
+	dryRun        bool
 }
 
 // GitHubPullRequest represents a GitHub pull request
@@ -146,6 +148,11 @@ func (g *GitHubIntegration) Validate() error {
 // GetType returns the type of the integration
 func (g *GitHubIntegration) GetType() string {
 	return "github"
+}
+
+// SetDryRun sets the dry run mode for the integration
+func (g *GitHubIntegration) SetDryRun(dryRun bool) {
+	g.dryRun = dryRun
 }
 
 // createTransport creates an HTTP transport with authentication for GitHub API
@@ -960,6 +967,10 @@ func NewGitHubIntegration(name string) *GitHubIntegration {
 
 // GetUsers implements the Integration interface
 func (g *GitHubIntegration) GetUsers(ctx context.Context) ([]integrations.GenericUser, error) {
+	if g.dryRun {
+		// Import faker package for dry run mode
+		return getFakeUsers(3), nil
+	}
 	// This would need to be implemented based on GitHub's API
 	// For now, return empty slice
 	return []integrations.GenericUser{}, nil
@@ -967,6 +978,10 @@ func (g *GitHubIntegration) GetUsers(ctx context.Context) ([]integrations.Generi
 
 // GetIssues implements the Integration interface
 func (g *GitHubIntegration) GetIssues(ctx context.Context) ([]integrations.GenericIssue, error) {
+	if g.dryRun {
+		return getFakeIssues(5, "github"), nil
+	}
+
 	issues, err := g.GetAssignedIssues(ctx)
 	if err != nil {
 		return nil, err
@@ -981,6 +996,10 @@ func (g *GitHubIntegration) GetIssues(ctx context.Context) ([]integrations.Gener
 
 // GetPullRequests implements the Integration interface
 func (g *GitHubIntegration) GetPullRequests(ctx context.Context) ([]integrations.GenericPullRequest, error) {
+	if g.dryRun {
+		return getFakePullRequests(5, "github"), nil
+	}
+
 	prs, err := g.GetPullRequestsNeedingReview(ctx)
 	if err != nil {
 		return nil, err
@@ -995,12 +1014,19 @@ func (g *GitHubIntegration) GetPullRequests(ctx context.Context) ([]integrations
 
 // GetWorkItems implements the Integration interface
 func (g *GitHubIntegration) GetWorkItems(ctx context.Context) ([]integrations.GenericWorkItem, error) {
+	if g.dryRun {
+		return getFakeWorkItems(3, "github"), nil
+	}
 	// GitHub doesn't have a direct work item concept
 	return []integrations.GenericWorkItem{}, nil
 }
 
 // GetNotifications implements the Integration interface
 func (g *GitHubIntegration) GetNotifications(ctx context.Context) ([]integrations.GenericNotification, error) {
+	if g.dryRun {
+		return getFakeNotifications(4, "github"), nil
+	}
+
 	alerts, err := g.GetSecurityAlerts(ctx)
 	if err != nil {
 		return nil, err
@@ -1015,14 +1041,50 @@ func (g *GitHubIntegration) GetNotifications(ctx context.Context) ([]integration
 
 // GetMessages implements the Integration interface
 func (g *GitHubIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
+	if g.dryRun {
+		return getFakeMessages(3, "github"), nil
+	}
 	// GitHub doesn't have a direct message concept
 	return []integrations.GenericMessage{}, nil
 }
 
 // GetChannels implements the Integration interface
 func (g *GitHubIntegration) GetChannels(ctx context.Context) ([]integrations.GenericChannel, error) {
+	if g.dryRun {
+		return getFakeChannels(2, "github"), nil
+	}
 	// GitHub doesn't have a direct channel concept
 	return []integrations.GenericChannel{}, nil
+}
+
+// Fake data helper functions that use the faker package
+func getFakeUsers(count int) []integrations.GenericUser {
+	// Use a separate package to avoid import cycles
+	return fakergenerator.GenerateFakeUsers(count)
+}
+
+func getFakeIssues(count int, source string) []integrations.GenericIssue {
+	return fakergenerator.GenerateFakeIssues(count, source)
+}
+
+func getFakePullRequests(count int, source string) []integrations.GenericPullRequest {
+	return fakergenerator.GenerateFakePullRequests(count, source)
+}
+
+func getFakeWorkItems(count int, source string) []integrations.GenericWorkItem {
+	return fakergenerator.GenerateFakeWorkItems(count, source)
+}
+
+func getFakeNotifications(count int, source string) []integrations.GenericNotification {
+	return fakergenerator.GenerateFakeNotifications(count, source)
+}
+
+func getFakeMessages(count int, source string) []integrations.GenericMessage {
+	return fakergenerator.GenerateFakeMessages(count, source)
+}
+
+func getFakeChannels(count int, source string) []integrations.GenericChannel {
+	return fakergenerator.GenerateFakeChannels(count, source)
 }
 
 func init() {

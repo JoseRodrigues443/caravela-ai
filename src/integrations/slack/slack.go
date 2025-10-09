@@ -1,6 +1,8 @@
 package integrations
 
 import (
+	"caravela-ai/src/integrations"
+	fakergenerator "caravela-ai/src/integrations/faker"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +26,7 @@ type SlackIntegration struct {
 	client      *slack.Client
 	botClient   *slack.Client
 	initialized bool
+	dryRun      bool
 }
 
 // SlackMessage represents a Slack message
@@ -595,8 +598,13 @@ func (s *SlackIntegration) GetType() string {
 	return "slack"
 }
 
-// GetNotifications fetches recent notifications for the user
-func (s *SlackIntegration) GetNotifications(ctx context.Context) ([]SlackNotification, error) {
+// SetDryRun sets the dry run mode for the integration
+func (s *SlackIntegration) SetDryRun(dryRun bool) {
+	s.dryRun = dryRun
+}
+
+// GetSlackNotifications fetches recent notifications for the user
+func (s *SlackIntegration) GetSlackNotifications(ctx context.Context) ([]SlackNotification, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
@@ -1735,4 +1743,93 @@ func (s *SlackIntegration) SearchMessages(ctx context.Context, query string) ([]
 	}
 
 	return messages, nil
+}
+
+// Interface implementations
+
+// GetUsers implements the Integration interface
+func (s *SlackIntegration) GetUsers(ctx context.Context) ([]integrations.GenericUser, error) {
+	if s.dryRun {
+		return fakergenerator.GenerateFakeUsers(5), nil
+	}
+	// Implementation would fetch real Slack users
+	return []integrations.GenericUser{}, nil
+}
+
+// GetIssues implements the Integration interface
+func (s *SlackIntegration) GetIssues(ctx context.Context) ([]integrations.GenericIssue, error) {
+	if s.dryRun {
+		return fakergenerator.GenerateFakeIssues(5, "slack"), nil
+	}
+	// Slack doesn't have issues
+	return []integrations.GenericIssue{}, nil
+}
+
+// GetPullRequests implements the Integration interface
+func (s *SlackIntegration) GetPullRequests(ctx context.Context) ([]integrations.GenericPullRequest, error) {
+	if s.dryRun {
+		return fakergenerator.GenerateFakePullRequests(3, "slack"), nil
+	}
+	// Slack doesn't have pull requests
+	return []integrations.GenericPullRequest{}, nil
+}
+
+// GetWorkItems implements the Integration interface
+func (s *SlackIntegration) GetWorkItems(ctx context.Context) ([]integrations.GenericWorkItem, error) {
+	if s.dryRun {
+		return fakergenerator.GenerateFakeWorkItems(3, "slack"), nil
+	}
+	// Slack doesn't have work items
+	return []integrations.GenericWorkItem{}, nil
+}
+
+// GetNotifications implements the Integration interface for generic notifications
+func (s *SlackIntegration) GetNotifications(ctx context.Context) ([]integrations.GenericNotification, error) {
+	if s.dryRun {
+		return fakergenerator.GenerateFakeNotifications(5, "slack"), nil
+	}
+	
+	// Get Slack-specific notifications and convert them to generic format
+	slackNotifs, err := s.getSlackNotifications(ctx)
+	if err != nil {
+		return nil, err
+	}
+	
+	// Convert to generic notifications
+	result := make([]integrations.GenericNotification, len(slackNotifs))
+	for i, notif := range slackNotifs {
+		result[i] = integrations.GenericNotification{
+			ID:        notif.ID,
+			Type:      notif.Type,
+			Title:     "", // Slack notifications don't have titles
+			Content:   notif.Message,
+			CreatedAt: notif.CreatedAt.Format(time.RFC3339),
+			URL:       notif.URL,
+			IsRead:    notif.IsRead,
+			Source:    "slack",
+		}
+	}
+	
+	return result, nil
+}
+
+// getSlackNotifications is the renamed original GetNotifications
+func (s *SlackIntegration) getSlackNotifications(ctx context.Context) ([]SlackNotification, error) {
+
+// GetMessages implements the Integration interface
+func (s *SlackIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
+	if s.dryRun {
+		return fakergenerator.GenerateFakeMessages(10, "slack"), nil
+	}
+	// Implementation would fetch real Slack messages
+	return []integrations.GenericMessage{}, nil
+}
+
+// GetChannels implements the Integration interface
+func (s *SlackIntegration) GetChannels(ctx context.Context) ([]integrations.GenericChannel, error) {
+	if s.dryRun {
+		return fakergenerator.GenerateFakeChannels(5, "slack"), nil
+	}
+	// Implementation would fetch real Slack channels
+	return []integrations.GenericChannel{}, nil
 }
