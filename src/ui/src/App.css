@@ -1,3 +1,57 @@
+/* Custom scrollbar for the floating window */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a8a8a8;
+}
+
+/* Ensure the app takes full height */
+#root {
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Custom window controls styling */
+.window-controls button {
+  transition: all 0.2s ease;
+}
+
+.window-controls button:hover {
+  transform: scale(1.1);
+}
+
+/* Smooth transitions for tabs */
+.tab-transition {
+  transition: all 0.2s ease-in-out;
+}
+
+/* Custom focus styles */
+button:focus {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+/* Custom hover effects for workflow cards */
+.workflow-card {
+  transition: all 0.2s ease;
+}
+
+.workflow-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
 /* Fallback styles in case Tailwind doesn't load */
 .workflow-container {
   min-height: 100vh;
@@ -6,14 +60,6 @@
   align-items: center;
   justify-content: center;
   padding: 2rem;
-}
-
-.workflow-card {
-  background: rgba(255, 255, 255, 0.95);
-  border-radius: 12px;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-  width: 100%;
-  max-width: 24rem;
 }
 
 /* Let Tailwind override these if it loads */

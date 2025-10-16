@@ -13,10 +13,24 @@
     "windows": [
       {
         "title": "Caravela AI",
-        "width": 450,
-        "height": 350,
-        "resizable": false,
-        "alwaysOnTop": true
+        "width": 380,
+        "height": 520,
+        "resizable": true,
+        "alwaysOnTop": true,
+        "decorations": true,
+        "skipTaskbar": false,
+        "visible": true,
+        "fullscreen": false,
+        "maximized": false,
+        "center": false,
+        "x": 100,
+        "y": 100,
+        "minWidth": 320,
+        "minHeight": 400,
+        "maxWidth": 600,
+        "maxHeight": 800,
+        "shadow": true,
+        "transparent": false
       }
     ],
     "security": {

@@ -9,7 +9,7 @@ install:
 
 # Development
 dev:
-	pnpm tauri dev
+	@bash -c 'source "$$HOME/.cargo/env" && pnpm tauri dev'
 
 # Development
 web:
@@ -17,7 +17,7 @@ web:
 
 # Build for production
 build:
-	pnpm tauri build
+	@bash -c 'source "$$HOME/.cargo/env" && pnpm tauri build'
 
 # Clean build artifacts
 clean:
@@ -26,19 +26,19 @@ clean:
 
 # Android development
 android-dev:
-	pnpm tauri android dev
+	@bash -c 'source "$$HOME/.cargo/env" && pnpm tauri android dev'
 
 # iOS development
 ios-dev:
-	pnpm tauri ios dev
+	@bash -c 'source "$$HOME/.cargo/env" && pnpm tauri ios dev'
 
 # Initialize Android
 android-init:
-	pnpm tauri android init
+	@bash -c 'source "$$HOME/.cargo/env" && pnpm tauri android init'
 
 # Initialize iOS
 ios-init:
-	pnpm tauri ios init
+	@bash -c 'source "$$HOME/.cargo/env" && pnpm tauri ios init'
 
 # Help target
 help:
