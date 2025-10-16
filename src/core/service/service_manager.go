@@ -106,9 +106,11 @@ func (m *Manager) ExecutePipelines(ctx context.Context, dryRun bool) error {
 
 	results := p.CollectData(ctx, dataTypes)
 
-	// Process results and store in database (skip storage in dry-run mode)
+	// Process results and store in database
 	var failures []error
 	var collected int
+	var stats = make(map[string]int) // Track collection statistics
+
 	for result := range results {
 		if result.Error != nil {
 			failures = append(failures, fmt.Errorf("pipeline for source %s failed: %w", result.Source, result.Error))
@@ -117,12 +119,29 @@ func (m *Manager) ExecutePipelines(ctx context.Context, dryRun bool) error {
 
 		collected++
 
-		// Only store data if not in dry-run mode
-		if !dryRun {
-			if err := m.storeCollectedData(result); err != nil {
-				failures = append(failures, fmt.Errorf("failed to store data from source %s: %w", result.Source, err))
-			}
+		// Track statistics
+		key := fmt.Sprintf("%s_%s", result.Source, result.Type)
+		stats[key]++
+
+		// Store data in database (including dry-run data for testing/demo purposes)
+		if err := m.storeCollectedData(result); err != nil {
+			failures = append(failures, fmt.Errorf("failed to store data from source %s: %w", result.Source, err))
 		}
+	}
+
+	// Print collection statistics
+	if dryRun && collected > 0 {
+		fmt.Println("\n📊 Data Collection Statistics (Fake Data):")
+		for key, count := range stats {
+			fmt.Printf("   - %s: %d items\n", key, count)
+		}
+		fmt.Printf("\n   Total items collected: %d\n", collected)
+	} else if collected > 0 {
+		fmt.Println("\n📊 Data Collection Statistics (Real Data):")
+		for key, count := range stats {
+			fmt.Printf("   - %s: %d items\n", key, count)
+		}
+		fmt.Printf("\n   Total items collected: %d\n", collected)
 	}
 
 	// Return error if no data was collected

@@ -24,3 +24,5 @@ go.work.sum
 # env file
 .env
 demo.db
+caravela.db
+bin/caravela-ai

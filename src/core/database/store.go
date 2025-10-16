@@ -85,13 +85,19 @@ func (s *Store) StoreIssue(issue *integrations.GenericIssue) error {
 	createdAt, _ := time.Parse(time.RFC3339, issue.CreatedAt)
 	updatedAt, _ := time.Parse(time.RFC3339, issue.UpdatedAt)
 
+	var authorID sql.NullString
+	if issue.Author != nil {
+		authorID.String = issue.Author.ID
+		authorID.Valid = true
+	}
+
 	_, err = s.db.Exec(query,
 		issue.ID,
 		issue.Title,
 		issue.Description,
 		issue.Status,
 		issue.Priority,
-		issue.Author.ID,
+		authorID,
 		issue.Source,
 		issue.URL,
 		metadata,
@@ -148,9 +154,20 @@ func (s *Store) StoreComment(comment *integrations.GenericComment, parentType, p
 		authorID.Valid = true
 	}
 
-	var location *integrations.CommentLocation
+	var filePath sql.NullString
+	var startLine, endLine, startColumn, endColumn sql.NullInt64
+
 	if comment.Location != nil {
-		location = comment.Location
+		filePath.String = comment.Location.FilePath
+		filePath.Valid = comment.Location.FilePath != ""
+		startLine.Int64 = int64(comment.Location.StartLine)
+		startLine.Valid = comment.Location.StartLine > 0
+		endLine.Int64 = int64(comment.Location.EndLine)
+		endLine.Valid = comment.Location.EndLine > 0
+		startColumn.Int64 = int64(comment.Location.StartColumn)
+		startColumn.Valid = comment.Location.StartColumn > 0
+		endColumn.Int64 = int64(comment.Location.EndColumn)
+		endColumn.Valid = comment.Location.EndColumn > 0
 	}
 
 	_, err = s.db.Exec(query,
@@ -158,11 +175,11 @@ func (s *Store) StoreComment(comment *integrations.GenericComment, parentType, p
 		comment.Content,
 		authorID,
 		comment.URL,
-		location.FilePath,
-		location.StartLine,
-		location.EndLine,
-		location.StartColumn,
-		location.EndColumn,
+		filePath,
+		startLine,
+		endLine,
+		startColumn,
+		endColumn,
 		metadata,
 		createdAt,
 		updatedAt,
@@ -212,12 +229,18 @@ func (s *Store) StorePullRequest(pr *integrations.GenericPullRequest) error {
 	createdAt, _ := time.Parse(time.RFC3339, pr.CreatedAt)
 	updatedAt, _ := time.Parse(time.RFC3339, pr.UpdatedAt)
 
+	var authorID sql.NullString
+	if pr.Author != nil {
+		authorID.String = pr.Author.ID
+		authorID.Valid = true
+	}
+
 	_, err = s.db.Exec(query,
 		pr.ID,
 		pr.Title,
 		pr.Description,
 		pr.Status,
-		pr.Author.ID,
+		authorID,
 		pr.Source,
 		pr.SourceBranch,
 		pr.TargetBranch,
@@ -276,6 +299,12 @@ func (s *Store) StoreWorkItem(item *integrations.GenericWorkItem) error {
 	updatedAt, _ := time.Parse(time.RFC3339, item.UpdatedAt)
 	dueDate, _ := time.Parse(time.RFC3339, item.DueDate)
 
+	var authorID sql.NullString
+	if item.Author != nil {
+		authorID.String = item.Author.ID
+		authorID.Valid = true
+	}
+
 	_, err = s.db.Exec(query,
 		item.ID,
 		item.Type,
@@ -283,7 +312,7 @@ func (s *Store) StoreWorkItem(item *integrations.GenericWorkItem) error {
 		item.Description,
 		item.Status,
 		item.Priority,
-		item.Author.ID,
+		authorID,
 		item.Source,
 		item.ParentID,
 		item.URL,
@@ -382,10 +411,16 @@ func (s *Store) StoreMessage(message *integrations.GenericMessage) error {
 	createdAt, _ := time.Parse(time.RFC3339, message.CreatedAt)
 	updatedAt, _ := time.Parse(time.RFC3339, message.UpdatedAt)
 
+	var authorID sql.NullString
+	if message.Author != nil {
+		authorID.String = message.Author.ID
+		authorID.Valid = true
+	}
+
 	_, err = tx.Exec(query,
 		message.ID,
 		message.Content,
-		message.Author.ID,
+		authorID,
 		message.Channel,
 		message.ThreadID,
 		metadata,
@@ -485,19 +520,28 @@ func (s *Store) storeAttachment(tx *sql.Tx, attachment *integrations.Attachment,
 
 func (s *Store) storeReaction(tx *sql.Tx, reaction *integrations.Reaction, messageID, commentID string) error {
 	createdAt, _ := time.Parse(time.RFC3339, reaction.CreatedAt)
+	if createdAt.IsZero() {
+		createdAt = time.Now()
+	}
 
-	query := `
-		INSERT INTO reactions (emoji, count, created_at, message_id, comment_id)
-		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(emoji, COALESCE(message_id, ''), COALESCE(comment_id, '')) DO UPDATE SET
-			count = excluded.count`
+	var msgID, cmmtID sql.NullString
+	if messageID != "" {
+		msgID.String = messageID
+		msgID.Valid = true
+	}
+	if commentID != "" {
+		cmmtID.String = commentID
+		cmmtID.Valid = true
+	}
+
+	query := `INSERT INTO reactions (emoji, count, created_at, message_id, comment_id) VALUES (?, ?, ?, ?, ?)`
 
 	_, err := tx.Exec(query,
 		reaction.Emoji,
 		reaction.Count,
 		createdAt,
-		messageID,
-		commentID,
+		msgID,
+		cmmtID,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to store reaction: %w", err)

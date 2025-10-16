@@ -90,11 +90,11 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 		switch dataType {
 		case TypeUser:
 			if data, err := integration.GetUsers(ctxWithTimeout); err == nil {
-				for _, item := range data {
+				for i := range data {
 					out <- CollectedData{
 						Source:    source,
 						Type:      TypeUser,
-						Data:      item,
+						Data:      &data[i],
 						Timestamp: timestamp,
 					}
 				}
@@ -102,11 +102,11 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 
 		case TypeIssue:
 			if data, err := integration.GetIssues(ctxWithTimeout); err == nil {
-				for _, item := range data {
+				for i := range data {
 					out <- CollectedData{
 						Source:    source,
 						Type:      TypeIssue,
-						Data:      item,
+						Data:      &data[i],
 						Timestamp: timestamp,
 					}
 				}
@@ -114,11 +114,11 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 
 		case TypePullRequest:
 			if data, err := integration.GetPullRequests(ctxWithTimeout); err == nil {
-				for _, item := range data {
+				for i := range data {
 					out <- CollectedData{
 						Source:    source,
 						Type:      TypePullRequest,
-						Data:      item,
+						Data:      &data[i],
 						Timestamp: timestamp,
 					}
 				}
@@ -126,11 +126,11 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 
 		case TypeWorkItem:
 			if data, err := integration.GetWorkItems(ctxWithTimeout); err == nil {
-				for _, item := range data {
+				for i := range data {
 					out <- CollectedData{
 						Source:    source,
 						Type:      TypeWorkItem,
-						Data:      item,
+						Data:      &data[i],
 						Timestamp: timestamp,
 					}
 				}
@@ -138,11 +138,11 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 
 		case TypeNotification:
 			if data, err := integration.GetNotifications(ctxWithTimeout); err == nil {
-				for _, item := range data {
+				for i := range data {
 					out <- CollectedData{
 						Source:    source,
 						Type:      TypeNotification,
-						Data:      item,
+						Data:      &data[i],
 						Timestamp: timestamp,
 					}
 				}
@@ -150,11 +150,11 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 
 		case TypeMessage:
 			if data, err := integration.GetMessages(ctxWithTimeout); err == nil {
-				for _, item := range data {
+				for i := range data {
 					out <- CollectedData{
 						Source:    source,
 						Type:      TypeMessage,
-						Data:      item,
+						Data:      &data[i],
 						Timestamp: timestamp,
 					}
 				}
@@ -162,11 +162,11 @@ func (p *Pipeline) collectFromIntegration(ctx context.Context, integration integ
 
 		case TypeChannel:
 			if data, err := integration.GetChannels(ctxWithTimeout); err == nil {
-				for _, item := range data {
+				for i := range data {
 					out <- CollectedData{
 						Source:    source,
 						Type:      TypeChannel,
-						Data:      item,
+						Data:      &data[i],
 						Timestamp: timestamp,
 					}
 				}

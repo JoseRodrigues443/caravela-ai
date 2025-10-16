@@ -124,7 +124,46 @@ log_cmd "./bin/caravela-ai run --dry-run --timeout 60"
 echo ""
 log_info "✓ Dry-run completed successfully"
 
-# Step 8: Show summary
+# Step 8: Query and Display Collected Data
+log_section "Step 8: Verify Registered Services"
+log_info "Querying services from the database..."
+echo ""
+log_cmd "sqlite3 demo.db \"SELECT id, name, type, active FROM services;\""
+echo ""
+sqlite3 demo.db "SELECT 'ID: ' || id || ' | Name: ' || name || ' | Type: ' || type || ' | Active: ' || CASE WHEN active = 1 THEN 'Yes' ELSE 'No' END as service FROM services;"
+echo ""
+
+log_section "Step 9: Verify Collected Data"
+log_info "Querying collected fake data from the database..."
+echo ""
+log_cmd "sqlite3 demo.db \"SELECT COUNT(*) FROM issues, pull_requests, etc...\""
+echo ""
+echo "Data Collection Summary:"
+echo "------------------------"
+sqlite3 demo.db "SELECT 
+    (SELECT COUNT(*) FROM issues) as issues,
+    (SELECT COUNT(*) FROM pull_requests) as pull_requests,
+    (SELECT COUNT(*) FROM integration_users) as users,
+    (SELECT COUNT(*) FROM notifications) as notifications,
+    (SELECT COUNT(*) FROM messages) as messages,
+    (SELECT COUNT(*) FROM channels) as channels,
+    (SELECT COUNT(*) FROM work_items) as work_items,
+    (SELECT COUNT(*) FROM reactions) as reactions;" | awk -F'|' '{print "  • Issues: " $1 "\n  • Pull Requests: " $2 "\n  • Users: " $3 "\n  • Notifications: " $4 "\n  • Messages: " $5 "\n  • Channels: " $6 "\n  • Work Items: " $7 "\n  • Reactions: " $8}'
+echo ""
+
+log_info "Sample Data from Database:"
+echo ""
+echo "Latest Issues:"
+sqlite3 demo.db "SELECT '  - ' || title || ' (' || status || ')' FROM issues LIMIT 3;"
+echo ""
+echo "Latest Pull Requests:"
+sqlite3 demo.db "SELECT '  - ' || title || ' (' || status || ')' FROM pull_requests LIMIT 3;"
+echo ""
+echo "Latest Messages:"
+sqlite3 demo.db "SELECT '  - ' || SUBSTR(content, 1, 50) || '...' FROM messages LIMIT 3;"
+echo ""
+
+# Step 11: Show summary
 log_section "Demo Summary"
 echo ""
 echo "The demo has completed successfully! Here's what happened:"
@@ -132,20 +171,23 @@ echo ""
 echo "1. ✓ Built the Caravela AI CLI"
 echo "2. ✓ Registered 3 services (GitHub, Slack, Jira)"
 echo "3. ✓ Ran pipelines in dry-run mode with fake data"
+echo "4. ✓ Verified services were registered in the database"
+echo "5. ✓ Verified fake data was collected and stored"
 echo ""
 echo "Key features demonstrated:"
 echo "  • Service registration via CLI"
 echo "  • Dry-run mode with fake data generation"
 echo "  • Multiple integration support"
+echo "  • Data persistence to SQLite database"
 echo ""
 echo "Database location: demo.db"
 echo ""
 log_info "To run with real API calls, use: ./bin/caravela-ai run"
 log_info "To register more services, use: ./bin/caravela-ai register --help"
-log_info "To view the database, use: make db-query or make db-view"
+log_info "To view the database, use: sqlite3 demo.db"
 echo ""
 
-# Optional: Show version
+# Step 12: Show version
 log_section "Version Information"
 log_cmd "./bin/caravela-ai version"
 ./bin/caravela-ai version
