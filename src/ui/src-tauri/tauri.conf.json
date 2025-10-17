@@ -12,19 +12,18 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Caravela AI",
         "width": 380,
         "height": 520,
         "resizable": true,
         "alwaysOnTop": true,
         "decorations": true,
-        "skipTaskbar": false,
-        "visible": true,
+        "skipTaskbar": true,
+        "visible": false,
         "fullscreen": false,
         "maximized": false,
-        "center": false,
-        "x": 100,
-        "y": 100,
+        "center": true,
         "minWidth": 320,
         "minHeight": 400,
         "maxWidth": 600,
@@ -35,6 +34,13 @@
     ],
     "security": {
       "csp": null
+    },
+    "trayIcon": {
+      "id": "main",
+      "iconPath": "icons/icon.png",
+      "iconAsTemplate": true,
+      "menuOnLeftClick": false,
+      "tooltip": "Caravela AI"
     }
   },
   "bundle": {
