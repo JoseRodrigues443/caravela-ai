@@ -1,4 +1,4 @@
-fr-cial build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri
+.PHONY: all build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri
 
 # Default target
 all: deps build
