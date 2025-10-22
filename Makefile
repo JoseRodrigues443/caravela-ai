@@ -77,9 +77,22 @@ dev-tools:
 	# Install air for hot reloading if not already installed
 	which air || (go install github.com/air-verse/air@latest)
 
-# Start development environment (Go only)
-dev:
-	air -c .air.toml
+# Start development environment (Backend + Frontend with hot reload)
+dev: dev-tools
+	@echo "🚀 Starting Caravela AI Development Environment..."
+	@echo ""
+	@echo "Backend (hot reload): http://localhost:8765"
+	@echo "Frontend: Tauri Dev Mode"
+	@echo ""
+	@echo "Press Ctrl+C to stop both processes"
+	@echo ""
+	@trap 'kill 0' EXIT; \
+	air -c .air.toml & \
+	AIR_PID=$$!; \
+	sleep 3; \
+	cd src/ui && npm run dev & \
+	VITE_PID=$$!; \
+	wait
 
 # Build and run the API server
 serve: build
@@ -198,7 +211,7 @@ help:
 	@echo "  clean           Clean build artifacts"
 	@echo ""
 	@echo "Development:"
-	@echo "  dev             Start development environment (Go hot reload)"
+	@echo "  dev             Start dev environment (Backend hot reload + Vite frontend)"
 	@echo "  deps            Install dependencies"
 	@echo "  setup           Setup development environment (including Git hooks)"
 	@echo "  fmt             Format code"
