@@ -43,6 +43,24 @@
       "tooltip": "Caravela AI"
     }
   },
+  "plugins": {
+    "store": {
+      "defaults": {
+        "settings": {
+          "darkMode": true,
+          "alwaysOnTop": true,
+          "autoStart": false,
+          "notifications": true
+        }
+      }
+    },
+    "notification": {
+      "all": true
+    },
+    "autostart": {
+      "enabled": false
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

@@ -1,11 +1,40 @@
 import { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { useTheme } from './hooks/useTheme';
+import { useSettings } from './hooks/useSettings';
 import { icons } from './icons';
+
+// Extend Window interface for Tauri
+declare global {
+  interface Window {
+    __TAURI__?: any;
+  }
+}
+
+// Check if we're in Tauri environment
+const isTauri = typeof window !== 'undefined' && window.__TAURI__;
 
 function App() {
   const [activeTab, setActiveTab] = useState('home');
-  const { theme, toggleTheme } = useTheme();
+  useTheme(); // Keep this for theme application
+  const { 
+    settings, 
+    loading: settingsLoading,
+    toggleDarkMode,
+    toggleAlwaysOnTop, 
+    toggleAutoStart, 
+    toggleNotifications,
+    sendTestNotification 
+  } = useSettings();
+
+  // Debug logging
+  console.log('App render - settings:', settings, 'loading:', settingsLoading);
+
+  // Handle dark mode toggle directly from settings
+  const handleDarkModeToggle = async () => {
+    console.log('Dark mode button clicked, current state:', settings.dark_mode);
+    await toggleDarkMode();
+    console.log('After toggle, new state should be:', !settings.dark_mode);
+  };
 
   return (
     <div className="h-screen bg-background flex flex-col">
@@ -22,17 +51,39 @@ function App() {
         <div className="flex space-x-1 window-controls">
           <button 
             className="w-3 h-3 bg-red-500 rounded-full hover:bg-red-600 transition-colors"
-            onClick={() => invoke('hide_window')}
+            onClick={async () => {
+              if (isTauri) {
+                const { invoke } = await import('@tauri-apps/api/core');
+                invoke('hide_window');
+              } else {
+                window.close();
+              }
+            }}
             title="Close"
           ></button>
           <button 
             className="w-3 h-3 bg-yellow-500 rounded-full hover:bg-yellow-600 transition-colors"
-            onClick={() => invoke('minimize_window')}
+            onClick={async () => {
+              if (isTauri) {
+                const { invoke } = await import('@tauri-apps/api/core');
+                invoke('minimize_window');
+              } else {
+                window.blur();
+              }
+            }}
             title="Minimize"
           ></button>
           <button 
             className="w-3 h-3 bg-green-500 rounded-full hover:bg-green-600 transition-colors"
-            onClick={() => invoke('center_window')}
+            onClick={async () => {
+              if (isTauri) {
+                const { invoke } = await import('@tauri-apps/api/core');
+                invoke('center_window');
+              } else {
+                // Browser fallback - could center the window if possible
+                console.log('Center window not available in browser');
+              }
+            }}
             title="Center Window"
           ></button>
         </div>
@@ -299,59 +350,94 @@ function App() {
           <div className="p-4 space-y-4">
             <div className="text-sm font-medium text-foreground mb-3">Application Settings</div>
             
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-medium text-foreground">Dark Mode</div>
-                  <div className="text-xs text-muted-foreground">
-                    {theme === 'dark' ? 'Dark theme enabled' : 'Light theme enabled'}
+            {settingsLoading ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="text-sm text-muted-foreground">Loading settings...</div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-medium text-foreground">Dark Mode</div>
+                    <div className="text-xs text-muted-foreground">
+                      {settings.dark_mode ? 'Dark theme enabled' : 'Light theme enabled'}
+                    </div>
                   </div>
+                  <button 
+                    className={`w-11 h-6 rounded-full relative transition-colors ${
+                      settings.dark_mode ? 'bg-caravela-teal' : 'bg-muted'
+                    }`}
+                    onClick={handleDarkModeToggle}
+                  >
+                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                      settings.dark_mode ? 'right-1' : 'left-1'
+                    }`}></div>
+                  </button>
                 </div>
-                <button 
-                  className={`w-11 h-6 rounded-full relative transition-colors ${
-                    theme === 'dark' ? 'bg-caravela-teal' : 'bg-muted'
-                  }`}
-                  onClick={toggleTheme}
-                >
-                  <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
-                    theme === 'dark' ? 'right-1' : 'left-1'
-                  }`}></div>
-                </button>
-              </div>
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-medium text-foreground">Always on Top</div>
-                  <div className="text-xs text-muted-foreground">Keep window above other applications</div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-medium text-foreground">Always on Top</div>
+                    <div className="text-xs text-muted-foreground">Keep window above other applications</div>
+                  </div>
+                  <button 
+                    className={`w-11 h-6 rounded-full relative transition-colors ${
+                      settings.always_on_top ? 'bg-caravela-teal' : 'bg-muted'
+                    }`}
+                    onClick={toggleAlwaysOnTop}
+                  >
+                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                      settings.always_on_top ? 'right-1' : 'left-1'
+                    }`}></div>
+                  </button>
                 </div>
-                <button 
-                  className="w-11 h-6 bg-caravela-teal rounded-full relative"
-                  onClick={() => invoke('toggle_always_on_top')}
-                >
-                  <div className="w-4 h-4 bg-white rounded-full absolute right-1 top-1"></div>
-                </button>
-              </div>
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-medium text-foreground">Auto-start</div>
-                  <div className="text-xs text-muted-foreground">Launch Caravela AI on system startup</div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-medium text-foreground">Auto-start</div>
+                    <div className="text-xs text-muted-foreground">Launch Caravela AI on system startup</div>
+                  </div>
+                  <button 
+                    className={`w-11 h-6 rounded-full relative transition-colors ${
+                      settings.auto_start ? 'bg-caravela-teal' : 'bg-muted'
+                    }`}
+                    onClick={toggleAutoStart}
+                  >
+                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                      settings.auto_start ? 'right-1' : 'left-1'
+                    }`}></div>
+                  </button>
                 </div>
-                <button className="w-11 h-6 bg-muted rounded-full relative">
-                  <div className="w-4 h-4 bg-white rounded-full absolute left-1 top-1"></div>
-                </button>
-              </div>
 
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-medium text-foreground">Notifications</div>
-                  <div className="text-xs text-muted-foreground">Show desktop notifications for events</div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-medium text-foreground">Notifications</div>
+                    <div className="text-xs text-muted-foreground">Show desktop notifications for events</div>
+                  </div>
+                  <button 
+                    className={`w-11 h-6 rounded-full relative transition-colors ${
+                      settings.notifications ? 'bg-caravela-teal' : 'bg-muted'
+                    }`}
+                    onClick={toggleNotifications}
+                  >
+                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                      settings.notifications ? 'right-1' : 'left-1'
+                    }`}></div>
+                  </button>
                 </div>
-                <button className="w-11 h-6 bg-caravela-teal rounded-full relative">
-                  <div className="w-4 h-4 bg-white rounded-full absolute right-1 top-1"></div>
-                </button>
+
+                {settings.notifications && (
+                  <div className="pt-2">
+                    <button 
+                      className="w-full p-2 text-xs text-caravela-teal hover:text-caravela-teal/80 transition-colors"
+                      onClick={sendTestNotification}
+                    >
+                      Test Notification
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
           </div>
         )}
       </div>
