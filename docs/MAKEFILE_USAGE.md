@@ -114,6 +114,7 @@ make clean
 |---------|-------------|
 | `make test` | Run tests |
 | `make test-cover` | Run tests with coverage |
+| `make test-api` | Test REST API endpoints |
 | `make demo` | Run full CLI demonstration |
 
 ### Database
@@ -182,6 +183,19 @@ make tauri-dev
 make stop
 ```
 
+### Example 5: Testing the API
+```bash
+# Start the server
+make serve
+
+# In another terminal, run API tests
+make test-api
+
+# Or manually test endpoints
+curl http://localhost:8765/api/health
+curl http://localhost:8765/api/stats | jq
+```
+
 ## Tips
 
 1. **Use `make start`** for the full development experience - it runs both server and UI together
@@ -192,7 +206,7 @@ make stop
 
 4. **Database location**: By default uses `caravela.db` in the project root
 
-5. **API port**: Default is 8080, configure in the serve command or use flags:
+5. **API port**: Default is 8765, configure in the serve command or use flags:
    ```bash
    ./bin/caravela-ai serve --port 3000
    ```

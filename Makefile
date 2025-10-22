@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger
+fr-cial build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri
 
 # Default target
 all: deps build
@@ -17,9 +17,16 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
 
 # Build the application
-build:
+build-go:
 	mkdir -p $(BIN_DIR)
 	$(GO) build $(GOFLAGS) $(LDFLAGS) -o $(BIN_DIR)/$(BINARY) .
+
+# Build Tauri application
+build-tauri:
+	@echo "🎨 Building Tauri application with Caravela AI branding..."
+	@cd src/ui && npm run tauri build
+
+build: build-go build-tauri
 
 # Run the application
 run: build
@@ -186,6 +193,7 @@ help:
 	@echo "Build Targets:"
 	@echo "  all             Build the application (default)"
 	@echo "  build           Build the application"
+	@echo "  build-tauri     Build Tauri application with Caravela AI branding"
 	@echo "  run             Run the CLI application"
 	@echo "  clean           Clean build artifacts"
 	@echo ""

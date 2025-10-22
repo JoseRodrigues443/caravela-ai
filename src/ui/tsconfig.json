@@ -21,6 +21,6 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["@tauri-apps/api"]
   },
-  "include": ["src", "vite.config.ts"],
+  "include": ["src"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

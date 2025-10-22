@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "caravela-ai",
+  "productName": "Caravela AI",
   "version": "0.1.0", 
   "identifier": "com.caravela.ai",
   "build": {
@@ -14,8 +14,8 @@
       {
         "label": "main",
         "title": "Caravela AI",
-        "width": 380,
-        "height": 520,
+        "width": 450,
+        "height": 650,
         "resizable": true,
         "alwaysOnTop": true,
         "decorations": true,
@@ -24,10 +24,10 @@
         "fullscreen": false,
         "maximized": false,
         "center": true,
-        "minWidth": 320,
-        "minHeight": 400,
-        "maxWidth": 600,
-        "maxHeight": 800,
+        "minWidth": 380,
+        "minHeight": 500,
+        "maxWidth": 700,
+        "maxHeight": 900,
         "shadow": true,
         "transparent": false
       }
