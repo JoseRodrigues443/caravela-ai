@@ -1,4 +1,4 @@
-package main
+package cmd
 
 import (
 	"caravela-ai/src/core/database"

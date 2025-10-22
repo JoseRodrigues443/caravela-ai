@@ -1,4 +1,4 @@
-package main
+package cmd
 
 import (
 	"fmt"
@@ -14,12 +14,9 @@ var (
 	verbose bool
 )
 
-func main() {
-	// Execute the root command
-	if err := rootCmd.Execute(); err != nil {
-		fmt.Println(err)
-		os.Exit(1)
-	}
+// Execute runs the root command
+func Execute() error {
+	return rootCmd.Execute()
 }
 
 var rootCmd = &cobra.Command{
@@ -56,6 +53,7 @@ func init() {
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(registerCmd)
 	rootCmd.AddCommand(runCmd)
+	rootCmd.AddCommand(serveCmd)
 }
 
 // versionCmd represents the version command

@@ -1,11 +1,10 @@
-.PHONY: all build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update
+.PHONY: all build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger
 
 # Default target
 all: deps build
 
 # Directories
 BIN_DIR := ./bin
-CMD_DIR := ./cmd
 SRC_DIR := ./src
 
 # Go settings
@@ -33,6 +32,11 @@ test:
 # Run tests with coverage
 test-cover:
 	$(GO) test -v -cover ./...
+
+# Test the REST API endpoints
+test-api:
+	@echo "Testing REST API endpoints..."
+	@./scripts/test-api.sh
 
 # Clean build artifacts
 clean:
@@ -66,13 +70,55 @@ dev-tools:
 	# Install air for hot reloading if not already installed
 	which air || (go install github.com/air-verse/air@latest)
 
-# Start development environment
+# Start development environment (Go only)
 dev:
 	air -c .air.toml
 
+# Build and run the API server
+serve: build
+	@echo "🚀 Starting API server on http://localhost:8765"
+	$(BIN_DIR)/$(BINARY) serve
+
+# Run Tauri in development mode
+tauri-dev:
+	@echo "🎨 Starting Tauri frontend..."
+	@cd src/ui && npm run tauri dev
+
+# Run both server and Tauri in parallel
+start: build
+	@echo "🚀 Starting Caravela AI (API + Tauri)..."
+	@echo ""
+	@echo "API Server: http://localhost:8765"
+	@echo "Tauri App: Starting..."
+	@echo ""
+	@echo "Press Ctrl+C to stop both processes"
+	@echo ""
+	@trap 'kill 0' EXIT; \
+	$(BIN_DIR)/$(BINARY) serve & \
+	SERVER_PID=$$!; \
+	sleep 2; \
+	cd src/ui && npm run tauri dev & \
+	TAURI_PID=$$!; \
+	wait
+
+# Stop all running processes
+stop:
+	@echo "🛑 Stopping all Caravela AI processes..."
+	@pkill -f "$(BINARY) serve" || true
+	@pkill -f "tauri dev" || true
+	@echo "✅ All processes stopped"
+
 # Database operations
 db-migrate:
-	go run ./src/cmd/migrate.go
+	@echo "⚠️  Database migrations not yet implemented"
+	@echo "The database schema is automatically initialized on first run"
+
+# Generate Swagger documentation
+swagger:
+	@echo "📚 Generating Swagger documentation..."
+	@which swag >/dev/null 2>&1 || (echo "Installing swag..." && go install github.com/swaggo/swag/cmd/swag@latest)
+	@PATH="$(HOME)/go/bin:$(PATH)" swag init --generalInfo src/api/doc.go --output docs/swagger --parseDependency --parseInternal
+	@echo "✓ Swagger docs generated at docs/swagger/"
 
 # Generate documentation
 docs:
@@ -85,7 +131,7 @@ version:
 # Demo - Run full demonstration of CLI features
 demo:
 	@echo "Running Caravela AI Demo..."
-	@./demo.sh
+	@./scripts/demo.sh
 
 # View database in web browser
 db-view:
@@ -131,23 +177,39 @@ help:
 	@echo "Usage:"
 	@echo "  make <target>"
 	@echo ""
-	@echo "Targets:"
+	@echo "Main Targets:"
+	@echo "  start           🚀 Run both API server and Tauri app (recommended)"
+	@echo "  serve           Run only the API server"
+	@echo "  tauri-dev       Run only the Tauri frontend"
+	@echo "  stop            Stop all running processes"
+	@echo ""
+	@echo "Build Targets:"
 	@echo "  all             Build the application (default)"
 	@echo "  build           Build the application"
-	@echo "  run             Run the application"
-	@echo "  test            Run tests"
-	@echo "  test-cover      Run tests with coverage"
+	@echo "  run             Run the CLI application"
 	@echo "  clean           Clean build artifacts"
-	@echo "  lint            Run linters"
-	@echo "  fmt             Format code"
+	@echo ""
+	@echo "Development:"
+	@echo "  dev             Start development environment (Go hot reload)"
 	@echo "  deps            Install dependencies"
 	@echo "  setup           Setup development environment (including Git hooks)"
-	@echo "  dev             Start development environment"
+	@echo "  fmt             Format code"
+	@echo "  lint            Run linters"
+	@echo ""
+	@echo "Testing:"
+	@echo "  test            Run tests"
+	@echo "  test-cover      Run tests with coverage"
+	@echo "  test-api        Test REST API endpoints"
+	@echo "  demo            Run full CLI demonstration"
+	@echo ""
+	@echo "Database:"
 	@echo "  db-migrate      Run database migrations"
 	@echo "  db-view         Open database viewer in browser"
 	@echo "  db-query        Quick view of database contents"
-	@echo "  demo            Run full CLI demonstration"
+	@echo ""
+	@echo "Other:"
 	@echo "  docs            Generate documentation"
+	@echo "  swagger         Generate Swagger/OpenAPI documentation"
 	@echo "  version         Print version information"
 	@echo "  submodule-init  Initialize Git submodules"
 	@echo "  submodule-update Update Git submodules to their latest commits"

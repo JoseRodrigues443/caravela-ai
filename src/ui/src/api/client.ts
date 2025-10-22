@@ -1,0 +1,300 @@
+// API Client for Caravela AI Backend
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8765';
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  limit: number;
+  offset: number;
+  count: number;
+}
+
+export interface GenericUser {
+  id: string;
+  username: string;
+  email?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  status?: string;
+  metadata?: Record<string, string>;
+}
+
+export interface CommentLocation {
+  filePath?: string;
+  startLine?: number;
+  endLine?: number;
+  startColumn?: number;
+  endColumn?: number;
+}
+
+export interface GenericComment {
+  id: string;
+  content: string;
+  author?: GenericUser;
+  createdAt: string;
+  updatedAt?: string;
+  url?: string;
+  location?: CommentLocation;
+  metadata?: Record<string, string>;
+}
+
+export interface GenericIssue {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority?: string;
+  author?: GenericUser;
+  assignees?: GenericUser[];
+  labels?: string[];
+  createdAt: string;
+  updatedAt?: string;
+  url?: string;
+  comments?: GenericComment[];
+  source: string;
+  metadata?: Record<string, string>;
+}
+
+export interface GenericPullRequest {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+  author?: GenericUser;
+  reviewers?: GenericUser[];
+  labels?: string[];
+  createdAt: string;
+  updatedAt?: string;
+  url?: string;
+  comments?: GenericComment[];
+  source: string;
+  sourceBranch: string;
+  targetBranch: string;
+  mergeStatus?: string;
+  pipelineState?: string;
+  metadata?: Record<string, string>;
+}
+
+export interface GenericWorkItem {
+  id: string;
+  type: string;
+  title: string;
+  description: string;
+  status: string;
+  priority?: string;
+  author?: GenericUser;
+  assignees?: GenericUser[];
+  labels?: string[];
+  createdAt: string;
+  updatedAt?: string;
+  dueDate?: string;
+  url?: string;
+  comments?: GenericComment[];
+  source: string;
+  parentId?: string;
+  metadata?: Record<string, string>;
+}
+
+export interface GenericNotification {
+  id: string;
+  type: string;
+  title?: string;
+  content: string;
+  createdAt: string;
+  url?: string;
+  isRead: boolean;
+  source: string;
+  metadata?: Record<string, string>;
+}
+
+export interface Attachment {
+  id: string;
+  type: string;
+  title?: string;
+  url: string;
+  mimeType?: string;
+  size?: number;
+}
+
+export interface Reaction {
+  emoji: string;
+  count: number;
+  userIds?: string[];
+  createdAt?: string;
+}
+
+export interface GenericMessage {
+  id: string;
+  content: string;
+  author?: GenericUser;
+  createdAt: string;
+  updatedAt?: string;
+  channel?: string;
+  threadId?: string;
+  attachments?: Attachment[];
+  reactions?: Reaction[];
+  metadata?: Record<string, string>;
+}
+
+export interface GenericChannel {
+  id: string;
+  name: string;
+  description?: string;
+  isPrivate: boolean;
+  members?: GenericUser[];
+  createdAt: string;
+  updatedAt?: string;
+  source: string;
+  metadata?: Record<string, string>;
+}
+
+export interface Stats {
+  issues: number;
+  pull_requests: number;
+  work_items: number;
+  notifications: number;
+  unread_notifications: number;
+  messages: number;
+  channels: number;
+  users: number;
+}
+
+class APIClient {
+  private baseURL: string;
+
+  constructor(baseURL: string = API_BASE_URL) {
+    this.baseURL = baseURL;
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    const url = `${this.baseURL}${endpoint}`;
+    
+    try {
+      const response = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...options.headers,
+        },
+      });
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({
+          error: response.statusText,
+        }));
+        throw new Error(error.error || `HTTP ${response.status}`);
+      }
+
+      return await response.json();
+    } catch (error) {
+      if (error instanceof Error) {
+        throw error;
+      }
+      throw new Error('Network error');
+    }
+  }
+
+  // Health check
+  async healthCheck(): Promise<{ status: string }> {
+    return this.request('/api/health');
+  }
+
+  // Stats
+  async getStats(): Promise<Stats> {
+    return this.request('/api/stats');
+  }
+
+  // Issues
+  async getIssues(
+    limit: number = 50,
+    offset: number = 0
+  ): Promise<PaginatedResponse<GenericIssue>> {
+    return this.request(
+      `/api/issues?limit=${limit}&offset=${offset}`
+    );
+  }
+
+  async getIssueById(id: string): Promise<GenericIssue> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}`);
+  }
+
+  // Pull Requests
+  async getPullRequests(
+    limit: number = 50,
+    offset: number = 0
+  ): Promise<PaginatedResponse<GenericPullRequest>> {
+    return this.request(
+      `/api/pull-requests?limit=${limit}&offset=${offset}`
+    );
+  }
+
+  async getPullRequestById(id: string): Promise<GenericPullRequest> {
+    return this.request(`/api/pull-requests/${encodeURIComponent(id)}`);
+  }
+
+  // Work Items
+  async getWorkItems(
+    limit: number = 50,
+    offset: number = 0
+  ): Promise<PaginatedResponse<GenericWorkItem>> {
+    return this.request(
+      `/api/work-items?limit=${limit}&offset=${offset}`
+    );
+  }
+
+  // Notifications
+  async getNotifications(
+    limit: number = 50,
+    offset: number = 0,
+    unreadOnly: boolean = false
+  ): Promise<PaginatedResponse<GenericNotification>> {
+    const params = new URLSearchParams({
+      limit: limit.toString(),
+      offset: offset.toString(),
+    });
+    
+    if (unreadOnly) {
+      params.append('unread', 'true');
+    }
+
+    return this.request(`/api/notifications?${params}`);
+  }
+
+  // Messages
+  async getMessages(
+    limit: number = 50,
+    offset: number = 0,
+    channelId?: string
+  ): Promise<PaginatedResponse<GenericMessage>> {
+    const params = new URLSearchParams({
+      limit: limit.toString(),
+      offset: offset.toString(),
+    });
+    
+    if (channelId) {
+      params.append('channel', channelId);
+    }
+
+    return this.request(`/api/messages?${params}`);
+  }
+
+  // Channels
+  async getChannels(
+    limit: number = 50,
+    offset: number = 0
+  ): Promise<PaginatedResponse<GenericChannel>> {
+    return this.request(
+      `/api/channels?limit=${limit}&offset=${offset}`
+    );
+  }
+}
+
+// Export singleton instance
+export const apiClient = new APIClient();
+
+// Export class for custom instances
+export default APIClient;
+

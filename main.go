@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
-	"log"
+	"os"
+
+	cmd "caravela-ai/src/cmd"
 )
 
 // Version is set during build using ldflags
@@ -11,12 +13,9 @@ var Version = "dev"
 func main() {
 	fmt.Println("Starting Caravela AI", Version)
 
-	// Import and initialize your modules here
-	// Example:
-	// db, err := database.Initialize()
-	// if err != nil {
-	//     log.Fatalf("Failed to initialize database: %v", err)
-	// }
-
-	log.Println("Caravela AI initialized successfully")
+	// Execute the CLI
+	if err := cmd.Execute(); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
 }

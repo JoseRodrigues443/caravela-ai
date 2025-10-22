@@ -34,7 +34,7 @@ make db-view
 sqlite-web demo.db
 ```
 
-This will open http://localhost:8080 in your browser showing:
+This will open http://localhost:8765 in your browser showing:
 - All tables with row counts
 - Query editor with syntax highlighting
 - Table browsing and editing

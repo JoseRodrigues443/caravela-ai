@@ -1,0 +1,712 @@
+basePath: /
+definitions:
+  api.ChannelsResponse:
+    description: Paginated list of channels from all integrated services
+    properties:
+      count:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/integrations.GenericChannel'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  api.ErrorResponse:
+    description: Error response from the API
+    properties:
+      error:
+        example: error message
+        type: string
+    type: object
+  api.HealthResponse:
+    description: Health status of the API
+    properties:
+      status:
+        example: healthy
+        type: string
+    type: object
+  api.IssuesResponse:
+    description: Paginated list of issues from all integrated services
+    properties:
+      count:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/integrations.GenericIssue'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  api.MessagesResponse:
+    description: Paginated list of messages from all integrated services
+    properties:
+      count:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/integrations.GenericMessage'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  api.NotificationsResponse:
+    description: Paginated list of notifications from all integrated services
+    properties:
+      count:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/integrations.GenericNotification'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  api.PullRequestsResponse:
+    description: Paginated list of pull requests from all integrated services
+    properties:
+      count:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/integrations.GenericPullRequest'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  api.StatsResponse:
+    description: Statistics about the system data
+    properties:
+      channels:
+        example: 0
+        type: integer
+      issues:
+        example: 0
+        type: integer
+      messages:
+        example: 0
+        type: integer
+      notifications:
+        example: 0
+        type: integer
+      pull_requests:
+        example: 0
+        type: integer
+      unread_notifications:
+        example: 0
+        type: integer
+      users:
+        example: 0
+        type: integer
+      work_items:
+        example: 0
+        type: integer
+    type: object
+  api.WorkItemsResponse:
+    description: Paginated list of work items from all integrated services
+    properties:
+      count:
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/integrations.GenericWorkItem'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
+  integrations.Attachment:
+    properties:
+      id:
+        type: string
+      mimeType:
+        type: string
+      size:
+        type: integer
+      title:
+        type: string
+      type:
+        description: e.g., "image", "file", "link"
+        type: string
+      url:
+        type: string
+    type: object
+  integrations.CommentLocation:
+    properties:
+      endColumn:
+        type: integer
+      endLine:
+        type: integer
+      filePath:
+        type: string
+      startColumn:
+        type: integer
+      startLine:
+        type: integer
+    type: object
+  integrations.GenericChannel:
+    properties:
+      createdAt:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      isPrivate:
+        type: boolean
+      members:
+        items:
+          $ref: '#/definitions/integrations.GenericUser'
+        type: array
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      name:
+        type: string
+      source:
+        description: e.g., "slack", "discord", etc.
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  integrations.GenericComment:
+    properties:
+      author:
+        $ref: '#/definitions/integrations.GenericUser'
+      content:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      location:
+        $ref: '#/definitions/integrations.CommentLocation'
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      updatedAt:
+        type: string
+      url:
+        type: string
+    type: object
+  integrations.GenericIssue:
+    properties:
+      assignees:
+        items:
+          $ref: '#/definitions/integrations.GenericUser'
+        type: array
+      author:
+        $ref: '#/definitions/integrations.GenericUser'
+      comments:
+        items:
+          $ref: '#/definitions/integrations.GenericComment'
+        type: array
+      createdAt:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      labels:
+        items:
+          type: string
+        type: array
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      priority:
+        type: string
+      source:
+        description: e.g., "github", "jira", etc.
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+      updatedAt:
+        type: string
+      url:
+        type: string
+    type: object
+  integrations.GenericMessage:
+    properties:
+      attachments:
+        items:
+          $ref: '#/definitions/integrations.Attachment'
+        type: array
+      author:
+        $ref: '#/definitions/integrations.GenericUser'
+      channel:
+        type: string
+      content:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      reactions:
+        items:
+          $ref: '#/definitions/integrations.Reaction'
+        type: array
+      threadId:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  integrations.GenericNotification:
+    properties:
+      content:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      isRead:
+        type: boolean
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      source:
+        description: e.g., "github", "slack", etc.
+        type: string
+      title:
+        type: string
+      type:
+        type: string
+      url:
+        type: string
+    type: object
+  integrations.GenericPullRequest:
+    properties:
+      author:
+        $ref: '#/definitions/integrations.GenericUser'
+      comments:
+        items:
+          $ref: '#/definitions/integrations.GenericComment'
+        type: array
+      createdAt:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      labels:
+        items:
+          type: string
+        type: array
+      mergeStatus:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      pipelineState:
+        type: string
+      reviewers:
+        items:
+          $ref: '#/definitions/integrations.GenericUser'
+        type: array
+      source:
+        description: e.g., "github", "gitlab", etc.
+        type: string
+      sourceBranch:
+        type: string
+      status:
+        type: string
+      targetBranch:
+        type: string
+      title:
+        type: string
+      updatedAt:
+        type: string
+      url:
+        type: string
+    type: object
+  integrations.GenericUser:
+    properties:
+      avatarUrl:
+        type: string
+      displayName:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      status:
+        type: string
+      username:
+        type: string
+    type: object
+  integrations.GenericWorkItem:
+    properties:
+      assignees:
+        items:
+          $ref: '#/definitions/integrations.GenericUser'
+        type: array
+      author:
+        $ref: '#/definitions/integrations.GenericUser'
+      comments:
+        items:
+          $ref: '#/definitions/integrations.GenericComment'
+        type: array
+      createdAt:
+        type: string
+      description:
+        type: string
+      dueDate:
+        type: string
+      id:
+        type: string
+      labels:
+        items:
+          type: string
+        type: array
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      parentId:
+        type: string
+      priority:
+        type: string
+      source:
+        description: e.g., "jira", "trello", etc.
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+      type:
+        description: e.g., "task", "story", "epic"
+        type: string
+      updatedAt:
+        type: string
+      url:
+        type: string
+    type: object
+  integrations.Reaction:
+    properties:
+      count:
+        type: integer
+      createdAt:
+        type: string
+      emoji:
+        type: string
+      userIds:
+        items:
+          type: string
+        type: array
+    type: object
+host: localhost:8765
+info:
+  contact:
+    name: API Support
+    url: https://github.com/yourusername/caravela-ai
+  description: |-
+    REST API for accessing data from integrated services (GitHub, Slack, Jira, etc.)
+    This API provides endpoints to query issues, pull requests, work items, notifications, messages, and channels.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  title: Caravela AI REST API
+  version: "1.0"
+paths:
+  /api/channels:
+    get:
+      consumes:
+      - application/json
+      description: Get paginated list of all channels from integrated services
+      parameters:
+      - default: 50
+        description: Number of items to return (max 100)
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Number of items to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ChannelsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all channels
+      tags:
+      - Channels
+  /api/health:
+    get:
+      consumes:
+      - application/json
+      description: Check if the API is running
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.HealthResponse'
+      summary: Health check
+      tags:
+      - System
+  /api/issues:
+    get:
+      consumes:
+      - application/json
+      description: Get paginated list of all issues from integrated services
+      parameters:
+      - default: 50
+        description: Number of items to return (max 100)
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Number of items to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.IssuesResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all issues
+      tags:
+      - Issues
+  /api/issues/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get a specific issue by its ID
+      parameters:
+      - description: Issue ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/integrations.GenericIssue'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get issue by ID
+      tags:
+      - Issues
+  /api/messages:
+    get:
+      consumes:
+      - application/json
+      description: Get paginated list of all messages from integrated services
+      parameters:
+      - default: 50
+        description: Number of items to return (max 100)
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Number of items to skip
+        in: query
+        name: offset
+        type: integer
+      - description: Filter by channel ID
+        in: query
+        name: channel
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.MessagesResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all messages
+      tags:
+      - Messages
+  /api/notifications:
+    get:
+      consumes:
+      - application/json
+      description: Get paginated list of all notifications from integrated services
+      parameters:
+      - default: 50
+        description: Number of items to return (max 100)
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Number of items to skip
+        in: query
+        name: offset
+        type: integer
+      - description: Filter unread notifications only
+        in: query
+        name: unread
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.NotificationsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all notifications
+      tags:
+      - Notifications
+  /api/pull-requests:
+    get:
+      consumes:
+      - application/json
+      description: Get paginated list of all pull requests from integrated services
+      parameters:
+      - default: 50
+        description: Number of items to return (max 100)
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Number of items to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.PullRequestsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all pull requests
+      tags:
+      - Pull Requests
+  /api/pull-requests/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Get a specific pull request by its ID
+      parameters:
+      - description: Pull Request ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/integrations.GenericPullRequest'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get pull request by ID
+      tags:
+      - Pull Requests
+  /api/stats:
+    get:
+      consumes:
+      - application/json
+      description: Get statistics about the system data
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.StatsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get system statistics
+      tags:
+      - System
+  /api/work-items:
+    get:
+      consumes:
+      - application/json
+      description: Get paginated list of all work items from integrated services
+      parameters:
+      - default: 50
+        description: Number of items to return (max 100)
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Number of items to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.WorkItemsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all work items
+      tags:
+      - Work Items
+schemes:
+- http
+- https
+swagger: "2.0"

@@ -421,3 +421,22 @@ func (s *SQLiteStore) DeleteCredential(id int64) error {
 	}
 	return nil
 }
+
+// OpenDB opens a database connection without encryption (for read-only API access)
+func OpenDB(dbPath string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+
+	if err := db.Ping(); err != nil {
+		return nil, fmt.Errorf("failed to connect to database: %w", err)
+	}
+
+	// Initialize schema if needed
+	if err := InitializeSchema(db); err != nil {
+		return nil, fmt.Errorf("failed to initialize schema: %w", err)
+	}
+
+	return db, nil
+}

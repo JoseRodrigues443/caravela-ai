@@ -46,8 +46,8 @@ log_info "✓ Cleaned previous build and database"
 
 # Step 2: Build the CLI
 log_section "Step 2: Build Caravela AI CLI"
-log_cmd "go build -o bin/caravela-ai ./src/cmd/"
-go build -o bin/caravela-ai ./src/cmd/
+log_cmd "go build -o bin/caravela-ai ."
+go build -o bin/caravela-ai .
 
 log_info "✓ Build successful: bin/caravela-ai"
 
@@ -123,6 +123,9 @@ log_cmd "./bin/caravela-ai run --dry-run --timeout 60"
 
 echo ""
 log_info "✓ Dry-run completed successfully"
+
+# Give the database a moment to close connections
+sleep 1
 
 # Step 8: Query and Display Collected Data
 log_section "Step 8: Verify Registered Services"
