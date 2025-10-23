@@ -57,12 +57,16 @@ func (s *Server) setupRoutes() {
 
 	// Notifications endpoints
 	s.mux.HandleFunc("GET /api/notifications", s.handler.GetNotifications)
+	s.mux.HandleFunc("GET /api/notifications/recent", s.handler.GetRecentNotifications)
 
 	// Messages endpoints
 	s.mux.HandleFunc("GET /api/messages", s.handler.GetMessages)
 
 	// Channels endpoints
 	s.mux.HandleFunc("GET /api/channels", s.handler.GetChannels)
+
+	// AI endpoints
+	s.mux.HandleFunc("GET /api/ai/suggestions", s.handler.GetAISuggestions)
 }
 
 // Start starts the HTTP server

@@ -379,6 +379,55 @@ func (r *Repository) GetAllNotifications(limit, offset int, unreadOnly bool) ([]
 	return notifications, nil
 }
 
+// GetRecentNotifications retrieves notifications from the last 2 hours
+func (r *Repository) GetRecentNotifications(limit int) ([]integrations.GenericNotification, error) {
+	query := `
+		SELECT id, type, title, content, source, url, is_read, metadata, created_at
+		FROM notifications
+		WHERE created_at >= datetime('now', '-2 hours')
+		ORDER BY created_at DESC
+		LIMIT ?`
+
+	rows, err := r.db.Query(query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query recent notifications: %w", err)
+	}
+	defer rows.Close()
+
+	var notifications []integrations.GenericNotification
+	for rows.Next() {
+		var notif integrations.GenericNotification
+		var metadataJSON []byte
+		var createdAt time.Time
+
+		err := rows.Scan(
+			&notif.ID,
+			&notif.Type,
+			&notif.Title,
+			&notif.Content,
+			&notif.Source,
+			&notif.URL,
+			&notif.IsRead,
+			&metadataJSON,
+			&createdAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan notification: %w", err)
+		}
+
+		notif.CreatedAt = createdAt.Format(time.RFC3339)
+
+		// Unmarshal metadata
+		if len(metadataJSON) > 0 {
+			json.Unmarshal(metadataJSON, &notif.Metadata)
+		}
+
+		notifications = append(notifications, notif)
+	}
+
+	return notifications, nil
+}
+
 // GetAllMessages retrieves all messages from the database
 func (r *Repository) GetAllMessages(limit, offset int, channelID string) ([]integrations.GenericMessage, error) {
 	query := `

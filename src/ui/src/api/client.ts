@@ -159,6 +159,11 @@ export interface Stats {
   users: number;
 }
 
+export interface AISuggestion {
+  suggestion: string;
+  timestamp: string;
+}
+
 class APIClient {
   private baseURL: string;
 
@@ -263,6 +268,12 @@ class APIClient {
     return this.request(`/api/notifications?${params}`);
   }
 
+  async getRecentNotifications(
+    limit: number = 10
+  ): Promise<PaginatedResponse<GenericNotification>> {
+    return this.request(`/api/notifications/recent?limit=${limit}`);
+  }
+
   // Messages
   async getMessages(
     limit: number = 50,
@@ -289,6 +300,11 @@ class APIClient {
     return this.request(
       `/api/channels?limit=${limit}&offset=${offset}`
     );
+  }
+
+  // AI
+  async getAISuggestions(): Promise<AISuggestion> {
+    return this.request('/api/ai/suggestions');
   }
 }
 

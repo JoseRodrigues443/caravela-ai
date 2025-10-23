@@ -1,38 +1,33 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useSettings } from './useSettings';
 
 export type Theme = 'light' | 'dark';
 
 export function useTheme() {
   const { settings, loading: settingsLoading } = useSettings();
-  const [theme, setTheme] = useState<Theme>('dark'); // Default to dark theme
 
-  // Apply theme immediately on mount and when theme changes
-  useEffect(() => {
-    const root = document.documentElement;
-    
-    // Apply the theme to the HTML element
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    
-    console.log('Theme applied:', theme);
-  }, [theme]);
-
-  // Update theme when settings change (only after loading is complete)
+  // Apply theme directly from settings to DOM
   useEffect(() => {
     if (!settingsLoading) {
-      const newTheme = settings.dark_mode ? 'dark' : 'light';
-      console.log('Theme hook: updating theme to', newTheme, 'based on settings:', settings.dark_mode);
-      console.log('Current theme state:', theme, 'New theme:', newTheme);
-      if (theme !== newTheme) {
-        setTheme(newTheme);
+      const root = document.documentElement;
+      const isDark = settings.dark_mode;
+      
+      console.log('Theme hook: applying theme', isDark ? 'dark' : 'light', 'based on settings:', settings.dark_mode);
+      
+      // Apply the theme to the HTML element
+      if (isDark) {
+        root.classList.add('dark');
+      } else {
+        root.classList.remove('dark');
       }
+      
+      console.log('Theme applied to DOM:', isDark ? 'dark' : 'light');
     }
-  }, [settings.dark_mode, settingsLoading, theme]);
+  }, [settings.dark_mode, settingsLoading]);
 
-  return { theme, setTheme };
+  // Return the current theme for components that need it
+  const theme: Theme = settings.dark_mode ? 'dark' : 'light';
+  
+  return { theme };
 }
 

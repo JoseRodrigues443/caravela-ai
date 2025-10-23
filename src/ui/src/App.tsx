@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTheme } from './hooks/useTheme';
 import { useSettings } from './hooks/useSettings';
 import { icons } from './icons';
+import { apiClient, GenericNotification, AISuggestion } from './api/client';
 
 // Extend Window interface for Tauri
 declare global {
@@ -11,10 +12,14 @@ declare global {
 }
 
 // Check if we're in Tauri environment
-const isTauri = typeof window !== 'undefined' && window.__TAURI__;
+const isTauri = globalThis.window?.__TAURI__ !== undefined;
 
 function App() {
   const [activeTab, setActiveTab] = useState('home');
+  const [recentNotifications, setRecentNotifications] = useState<GenericNotification[]>([]);
+  const [aiSuggestion, setAiSuggestion] = useState<AISuggestion | null>(null);
+  const [loading, setLoading] = useState(true);
+  
   useTheme(); // Keep this for theme application
   const { 
     settings, 
@@ -29,11 +34,68 @@ function App() {
   // Debug logging
   console.log('App render - settings:', settings, 'loading:', settingsLoading);
 
+  // Fetch data on component mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const [notificationsResponse, aiResponse] = await Promise.all([
+          apiClient.getNotifications(5, 0),
+          apiClient.getAISuggestions()
+        ]);
+        
+        setRecentNotifications(notificationsResponse.data || []);
+        setAiSuggestion(aiResponse);
+      } catch (error) {
+        console.error('Failed to fetch data:', error);
+        // Set fallback data
+        setRecentNotifications([]);
+        setAiSuggestion({ suggestion: "we sugest you work more", timestamp: new Date().toISOString() });
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, []);
+
   // Handle dark mode toggle directly from settings
   const handleDarkModeToggle = async () => {
     console.log('Dark mode button clicked, current state:', settings.dark_mode);
     await toggleDarkMode();
     console.log('After toggle, new state should be:', !settings.dark_mode);
+  };
+
+  // Helper function to get notification color based on source
+  const getNotificationColor = (source: string) => {
+    switch (source) {
+      case 'github':
+        return 'bg-caravela-teal';
+      case 'jira':
+        return 'bg-yellow-500';
+      case 'slack':
+        return 'bg-caravela-blue';
+      default:
+        return 'bg-gray-500';
+    }
+  };
+
+  // Helper function to render recent activity content
+  const renderRecentActivity = () => {
+    if (loading) {
+      return <div className="text-xs text-muted-foreground">Loading notifications...</div>;
+    }
+    
+    if (recentNotifications && recentNotifications.length > 0) {
+      return recentNotifications.map((notification) => (
+        <div key={notification.id} className="flex items-center space-x-3 text-xs text-muted-foreground">
+          <div className={`w-2 h-2 rounded-full ${getNotificationColor(notification.source)}`}></div>
+          <span>{notification.content}</span>
+        </div>
+      ));
+    }
+    
+    return <div className="text-xs text-muted-foreground">No recent notifications</div>;
   };
 
   return (
@@ -56,7 +118,7 @@ function App() {
                 const { invoke } = await import('@tauri-apps/api/core');
                 invoke('hide_window');
               } else {
-                window.close();
+                globalThis.window.close();
               }
             }}
             title="Close"
@@ -68,7 +130,7 @@ function App() {
                 const { invoke } = await import('@tauri-apps/api/core');
                 invoke('minimize_window');
               } else {
-                window.blur();
+                globalThis.window.blur();
               }
             }}
             title="Minimize"
@@ -140,7 +202,6 @@ function App() {
       <div className="flex-1 overflow-y-auto">
         {activeTab === 'home' && (
           <div className="p-4 space-y-4">
-            <div className="text-sm font-medium text-foreground mb-3">AI Dashboard</div>
             
             <div className="glass border-caravela-teal/30 rounded-lg p-4">
               <div className="flex items-center space-x-3">
@@ -149,9 +210,16 @@ function App() {
                   alt="Caravela AI" 
                   className="w-10 h-10 rounded-lg"
                 />
-                <div>
+                <div className="flex-1">
                   <div className="text-sm font-medium text-foreground">Welcome to Caravela AI</div>
                   <div className="text-xs text-muted-foreground">Your intelligent workflow automation assistant</div>
+                  {loading ? (
+                    <div className="text-xs text-muted-foreground mt-1">Loading suggestion...</div>
+                  ) : (
+                    <div className="text-xs text-caravela-teal mt-1 font-medium">
+                      {aiSuggestion?.suggestion || "we sugest you work more"}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -170,18 +238,7 @@ function App() {
             <div className="space-y-3">
               <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Recent Activity</div>
               <div className="space-y-2">
-                <div className="flex items-center space-x-3 text-xs text-muted-foreground">
-                  <div className="w-2 h-2 bg-caravela-teal rounded-full"></div>
-                  <span>GitHub PR → Jira Task workflow executed</span>
-                </div>
-                <div className="flex items-center space-x-3 text-xs text-muted-foreground">
-                  <div className="w-2 h-2 bg-caravela-blue rounded-full"></div>
-                  <span>Calendar → Slack notification sent</span>
-                </div>
-                <div className="flex items-center space-x-3 text-xs text-muted-foreground">
-                  <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
-                  <span>Jira → GitHub sync paused</span>
-                </div>
+                {renderRecentActivity()}
               </div>
             </div>
           </div>

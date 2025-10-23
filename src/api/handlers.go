@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // Handler holds dependencies for API handlers
@@ -300,4 +301,56 @@ func parsePagination(r *http.Request) (limit, offset int) {
 	}
 
 	return limit, offset
+}
+
+// GetRecentNotifications handles GET /api/notifications/recent
+// @Summary Get recent notifications
+// @Description Get notifications from the last 2 hours
+// @Tags Notifications
+// @Accept json
+// @Produce json
+// @Param limit query int false "Number of items to return (max 50)" default(10)
+// @Success 200 {object} NotificationsResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/notifications/recent [get]
+func (h *Handler) GetRecentNotifications(w http.ResponseWriter, r *http.Request) {
+	limit := 10 // default
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 {
+			limit = parsed
+			if limit > 50 {
+				limit = 50 // max limit
+			}
+		}
+	}
+
+	notifications, err := h.repo.GetRecentNotifications(limit)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"data":  notifications,
+		"limit": limit,
+		"count": len(notifications),
+	})
+}
+
+// GetAISuggestions handles GET /api/ai/suggestions
+// @Summary Get AI suggestions
+// @Description Get AI-generated suggestions for workflow optimization
+// @Tags AI
+// @Accept json
+// @Produce json
+// @Success 200 {object} AISuggestionsResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/ai/suggestions [get]
+func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
+	// For now, return a placeholder response
+	// Future: Implement actual AI logic to analyze user data and provide personalized suggestions
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"suggestion": "we sugest you work more",
+		"timestamp":  time.Now().Format(time.RFC3339),
+	})
 }
