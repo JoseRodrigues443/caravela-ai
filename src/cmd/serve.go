@@ -53,9 +53,15 @@ func runServer() error {
 	// Create repository
 	repo := database.NewRepository(db)
 
+	// Create data store
+	store, err := database.NewDataStoreFromDB(db)
+	if err != nil {
+		return fmt.Errorf("failed to create data store: %w", err)
+	}
+
 	// Create server
 	addr := fmt.Sprintf("%s:%d", serverHost, serverPort)
-	server := api.NewServer(repo, addr)
+	server := api.NewServer(repo, store, addr)
 
 	// Setup graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

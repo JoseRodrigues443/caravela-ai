@@ -440,3 +440,23 @@ func OpenDB(dbPath string) (*sql.DB, error) {
 
 	return db, nil
 }
+
+// NewDataStoreFromDB creates a DataStore from an existing database connection
+func NewDataStoreFromDB(db *sql.DB) (DataStore, error) {
+	store, err := NewStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create store: %w", err)
+	}
+
+	// Create a simple encryptor for non-encrypted operations
+	encryptor, err := crypto.NewEncryptor("")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create encryptor: %w", err)
+	}
+
+	return &SQLiteStore{
+		db:        db,
+		encryptor: encryptor,
+		store:     store,
+	}, nil
+}

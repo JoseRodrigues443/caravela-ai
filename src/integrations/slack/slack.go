@@ -598,6 +598,75 @@ func (s *SlackIntegration) GetType() string {
 	return "slack"
 }
 
+// GetSchema returns the configuration schema for Slack integration
+func (s *SlackIntegration) GetSchema() integrations.IntegrationSchema {
+	return integrations.IntegrationSchema{
+		Type:        "slack",
+		Name:        "Slack",
+		Description: "Connect to Slack workspaces to track messages, channels, and notifications",
+		Icon:        "slack",
+		Fields: []integrations.IntegrationField{
+			{
+				Name:        "user_id",
+				Label:       "User ID",
+				Type:        "text",
+				Required:    true,
+				Description: "Your Slack user ID",
+				Placeholder: "U01ABCD1234",
+				Validation: &integrations.FieldValidation{
+					MinLength:    8,
+					Pattern:      "^U[A-Z0-9]{8,}$",
+					ErrorMessage: "Invalid Slack user ID format",
+				},
+			},
+			{
+				Name:        "workspaces",
+				Label:       "Workspaces",
+				Type:        "multiselect",
+				Required:    false,
+				Description: "Slack workspaces to monitor (optional)",
+				Placeholder: "Select workspaces",
+			},
+			{
+				Name:        "channels",
+				Label:       "Channels",
+				Type:        "multiselect",
+				Required:    false,
+				Description: "Specific channels to monitor (optional)",
+				Placeholder: "Select channels",
+			},
+		},
+		Credentials: []integrations.IntegrationCredential{
+			{
+				Name:        "token",
+				Label:       "User Token",
+				Type:        "token",
+				Required:    true,
+				Description: "Slack user token (xoxp-...)",
+				Placeholder: "xoxp-xxxxxxxxxxxxxxxxxxxx",
+				Validation: &integrations.FieldValidation{
+					MinLength:    20,
+					Pattern:      "^xoxp-[a-zA-Z0-9-]+$",
+					ErrorMessage: "Invalid Slack user token format",
+				},
+			},
+			{
+				Name:        "bot_token",
+				Label:       "Bot Token",
+				Type:        "token",
+				Required:    false,
+				Description: "Slack bot token (xoxb-...) for enhanced functionality",
+				Placeholder: "xoxb-xxxxxxxxxxxxxxxxxxxx",
+				Validation: &integrations.FieldValidation{
+					MinLength:    20,
+					Pattern:      "^xoxb-[a-zA-Z0-9-]+$",
+					ErrorMessage: "Invalid Slack bot token format",
+				},
+			},
+		},
+	}
+}
+
 // SetDryRun sets the dry run mode for the integration
 func (s *SlackIntegration) SetDryRun(dryRun bool) {
 	s.dryRun = dryRun

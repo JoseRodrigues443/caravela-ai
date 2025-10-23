@@ -3,9 +3,9 @@ use tauri::{
   tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
   Manager, State,
 };
-use tauri_plugin_store::{Store, StoreBuilder};
+use tauri_plugin_store::Store;
 use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_autostart::AutostartExt;
+// use tauri_plugin_autostart::AutostartExt;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct AppSettings {
@@ -16,9 +16,8 @@ struct AppSettings {
 }
 
 #[tauri::command]
-async fn get_settings(store: State<'_, Store>) -> Result<AppSettings, String> {
-  let settings = store.get("settings")
-    .map_err(|e| format!("Failed to get settings: {}", e))?;
+async fn get_settings(store: State<'_, Store<tauri::Wry>>) -> Result<AppSettings, String> {
+  let settings = store.get("settings");
   
   match settings {
     Some(value) => {
@@ -36,14 +35,13 @@ async fn get_settings(store: State<'_, Store>) -> Result<AppSettings, String> {
 
 #[tauri::command]
 async fn update_settings(
-  store: State<'_, Store>,
+  store: State<'_, Store<tauri::Wry>>,
   settings: AppSettings,
 ) -> Result<(), String> {
   let value = serde_json::to_value(settings)
     .map_err(|e| format!("Failed to serialize settings: {}", e))?;
   
-  store.insert("settings", value)
-    .map_err(|e| format!("Failed to save settings: {}", e))?;
+  store.set("settings", value);
   
   Ok(())
 }
@@ -51,7 +49,7 @@ async fn update_settings(
 #[tauri::command]
 async fn toggle_always_on_top(
   window: tauri::WebviewWindow,
-  store: State<'_, Store>,
+  store: State<'_, Store<tauri::Wry>>,
 ) -> Result<bool, String> {
   let current_settings = get_settings(store.clone()).await?;
   let new_always_on_top = !current_settings.always_on_top;
@@ -71,19 +69,20 @@ async fn toggle_always_on_top(
 
 #[tauri::command]
 async fn toggle_auto_start(
-  app: tauri::AppHandle,
-  store: State<'_, Store>,
+  _app: tauri::AppHandle,
+  store: State<'_, Store<tauri::Wry>>,
 ) -> Result<bool, String> {
   let current_settings = get_settings(store.clone()).await?;
   let new_auto_start = !current_settings.auto_start;
   
-  if new_auto_start {
-    app.autostart().enable()
-      .map_err(|e| format!("Failed to enable autostart: {}", e))?;
-  } else {
-    app.autostart().disable()
-      .map_err(|e| format!("Failed to disable autostart: {}", e))?;
-  }
+  // TODO: Implement autostart functionality when plugin API is stable
+  // if new_auto_start {
+  //   app.autostart().enable()
+  //     .map_err(|e| format!("Failed to enable autostart: {}", e))?;
+  // } else {
+  //   app.autostart().disable()
+  //     .map_err(|e| format!("Failed to disable autostart: {}", e))?;
+  // }
   
   let updated_settings = AppSettings {
     auto_start: new_auto_start,
@@ -116,7 +115,7 @@ pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_store::Builder::default().build())
     .plugin(tauri_plugin_notification::init())
-    .plugin(tauri_plugin_autostart::init())
+    // .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
     .invoke_handler(tauri::generate_handler![
       get_settings,
       update_settings,

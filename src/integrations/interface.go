@@ -11,7 +11,8 @@ type Integration interface {
 	Initialize(config map[string]interface{}) error
 	Validate() error
 	GetType() string
-	SetDryRun(dryRun bool) // Set dry run mode for testing
+	SetDryRun(dryRun bool)        // Set dry run mode for testing
+	GetSchema() IntegrationSchema // Get the configuration schema for this integration
 
 	// Data collection methods
 	GetUsers(ctx context.Context) ([]GenericUser, error)
@@ -171,4 +172,52 @@ type GenericChannel struct {
 	UpdatedAt   string            `json:"updatedAt,omitempty"`
 	Source      string            `json:"source"` // e.g., "slack", "discord", etc.
 	Metadata    map[string]string `json:"metadata,omitempty"`
+}
+
+// IntegrationSchema defines the configuration schema for an integration
+type IntegrationSchema struct {
+	Type        string                  `json:"type"`
+	Name        string                  `json:"name"`
+	Description string                  `json:"description"`
+	Icon        string                  `json:"icon,omitempty"`
+	Fields      []IntegrationField      `json:"fields"`
+	Credentials []IntegrationCredential `json:"credentials"`
+}
+
+// IntegrationField represents a configuration field for an integration
+type IntegrationField struct {
+	Name        string           `json:"name"`
+	Label       string           `json:"label"`
+	Type        string           `json:"type"` // "text", "password", "url", "email", "number", "boolean", "select", "multiselect"
+	Required    bool             `json:"required"`
+	Description string           `json:"description,omitempty"`
+	Placeholder string           `json:"placeholder,omitempty"`
+	Default     interface{}      `json:"default,omitempty"`
+	Options     []FieldOption    `json:"options,omitempty"` // For select/multiselect fields
+	Validation  *FieldValidation `json:"validation,omitempty"`
+}
+
+// IntegrationCredential represents a credential field for an integration
+type IntegrationCredential struct {
+	Name        string           `json:"name"`
+	Label       string           `json:"label"`
+	Type        string           `json:"type"` // "password", "token", "key", "secret"
+	Required    bool             `json:"required"`
+	Description string           `json:"description,omitempty"`
+	Placeholder string           `json:"placeholder,omitempty"`
+	Validation  *FieldValidation `json:"validation,omitempty"`
+}
+
+// FieldOption represents an option for select/multiselect fields
+type FieldOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// FieldValidation represents validation rules for a field
+type FieldValidation struct {
+	MinLength    int    `json:"minLength,omitempty"`
+	MaxLength    int    `json:"maxLength,omitempty"`
+	Pattern      string `json:"pattern,omitempty"`
+	ErrorMessage string `json:"errorMessage,omitempty"`
 }

@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import { useTheme } from './hooks/useTheme';
 import { useSettings } from './hooks/useSettings';
 import { icons } from './icons';
-import { apiClient, GenericNotification, AISuggestion } from './api/client';
+import { apiClient, GenericNotification, AISuggestion, Service } from './api/client';
+import { IntegrationSelector } from './components/IntegrationSelector';
+import { IntegrationsList } from './components/IntegrationsList';
 
 // Extend Window interface for Tauri
 declare global {
@@ -19,6 +21,7 @@ function App() {
   const [recentNotifications, setRecentNotifications] = useState<GenericNotification[]>([]);
   const [aiSuggestion, setAiSuggestion] = useState<AISuggestion | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showIntegrationModal, setShowIntegrationModal] = useState(false);
   
   useTheme(); // Keep this for theme application
   const { 
@@ -64,6 +67,13 @@ function App() {
     console.log('Dark mode button clicked, current state:', settings.dark_mode);
     await toggleDarkMode();
     console.log('After toggle, new state should be:', !settings.dark_mode);
+  };
+
+  // Handle integration registration success
+  const handleIntegrationSuccess = (service: Service) => {
+    console.log('Integration registered successfully:', service);
+    setShowIntegrationModal(false);
+    // Optionally refresh the integrations list or show a success message
   };
 
   // Helper function to get notification color based on source
@@ -344,60 +354,14 @@ function App() {
           <div className="p-4 h-full flex flex-col">
             <div className="text-sm font-medium text-foreground mb-3">Connected Services</div>
             
-            <div className="flex-1 flex flex-col space-y-3">
-              <div className="flex items-center justify-between p-3 glass rounded-lg card-hover">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-caravela-blue rounded-lg flex items-center justify-center">
-                    <svg viewBox={icons.github.viewBox} fill="currentColor" className="w-5 h-5 text-white">
-                      <path d={icons.github.path} />
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="text-sm font-medium text-foreground">GitHub</div>
-                    <div className="text-xs text-muted-foreground">Connected</div>
-                  </div>
-                </div>
-                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
-                  Active
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between p-3 glass rounded-lg card-hover">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-caravela-teal rounded-lg flex items-center justify-center">
-                    <svg viewBox={icons.jira.viewBox} fill="currentColor" className="w-5 h-5 text-white">
-                      <path d={icons.jira.path} />
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="text-sm font-medium text-foreground">Jira</div>
-                    <div className="text-xs text-muted-foreground">Connected</div>
-                  </div>
-                </div>
-                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
-                  Active
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between p-3 glass rounded-lg card-hover">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-caravela-blue-light rounded-lg flex items-center justify-center">
-                    <svg viewBox={icons.slack.viewBox} fill="currentColor" className="w-5 h-5 text-white">
-                      <path d={icons.slack.path} />
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="text-sm font-medium text-foreground">Slack</div>
-                    <div className="text-xs text-muted-foreground">Connected</div>
-                  </div>
-                </div>
-                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
-                  Active
-                </span>
-              </div>
+            <div className="flex-1 flex flex-col">
+              <IntegrationsList onAddIntegration={() => setShowIntegrationModal(true)} />
             </div>
 
-            <button className="w-full p-3 border-2 border-dashed border-border rounded-lg text-muted-foreground hover:border-caravela-teal hover:text-caravela-teal transition-colors">
+            <button 
+              onClick={() => setShowIntegrationModal(true)}
+              className="w-full p-3 border-2 border-dashed border-border rounded-lg text-muted-foreground hover:border-caravela-teal hover:text-caravela-teal transition-colors"
+            >
               <span className="text-sm">+ Add Integration</span>
             </button>
           </div>
@@ -498,6 +462,14 @@ function App() {
           </div>
         )}
       </div>
+
+      {/* Integration Modal */}
+      {showIntegrationModal && (
+        <IntegrationSelector
+          onClose={() => setShowIntegrationModal(false)}
+          onSuccess={handleIntegrationSuccess}
+        />
+      )}
     </div>
   );
 }

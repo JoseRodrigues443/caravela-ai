@@ -150,6 +150,61 @@ func (g *GitHubIntegration) GetType() string {
 	return "github"
 }
 
+// GetSchema returns the configuration schema for GitHub integration
+func (g *GitHubIntegration) GetSchema() integrations.IntegrationSchema {
+	return integrations.IntegrationSchema{
+		Type:        "github",
+		Name:        "GitHub",
+		Description: "Connect to GitHub repositories to track issues, pull requests, and notifications",
+		Icon:        "github",
+		Fields: []integrations.IntegrationField{
+			{
+				Name:        "username",
+				Label:       "GitHub Username",
+				Type:        "text",
+				Required:    true,
+				Description: "Your GitHub username",
+				Placeholder: "your-username",
+				Validation: &integrations.FieldValidation{
+					MinLength:    1,
+					ErrorMessage: "Username is required",
+				},
+			},
+			{
+				Name:        "organizations",
+				Label:       "Organizations",
+				Type:        "multiselect",
+				Required:    false,
+				Description: "GitHub organizations to monitor (optional)",
+				Placeholder: "Select organizations",
+			},
+			{
+				Name:        "repositories",
+				Label:       "Repositories",
+				Type:        "multiselect",
+				Required:    false,
+				Description: "Specific repositories to monitor (optional)",
+				Placeholder: "Select repositories",
+			},
+		},
+		Credentials: []integrations.IntegrationCredential{
+			{
+				Name:        "token",
+				Label:       "Personal Access Token",
+				Type:        "token",
+				Required:    true,
+				Description: "GitHub Personal Access Token with appropriate scopes",
+				Placeholder: "ghp_xxxxxxxxxxxxxxxxxxxx",
+				Validation: &integrations.FieldValidation{
+					MinLength:    20,
+					Pattern:      "^ghp_[a-zA-Z0-9]{36}$",
+					ErrorMessage: "Invalid GitHub token format",
+				},
+			},
+		},
+	}
+}
+
 // SetDryRun sets the dry run mode for the integration
 func (g *GitHubIntegration) SetDryRun(dryRun bool) {
 	g.dryRun = dryRun

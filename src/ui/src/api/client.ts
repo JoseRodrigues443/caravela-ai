@@ -164,6 +164,72 @@ export interface AISuggestion {
   timestamp: string;
 }
 
+// Integration types
+export interface IntegrationField {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  description?: string;
+  placeholder?: string;
+  default?: any;
+  options?: FieldOption[];
+  validation?: FieldValidation;
+}
+
+export interface IntegrationCredential {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  description?: string;
+  placeholder?: string;
+  validation?: FieldValidation;
+}
+
+export interface IntegrationSchema {
+  type: string;
+  name: string;
+  description: string;
+  icon?: string;
+  fields: IntegrationField[];
+  credentials: IntegrationCredential[];
+}
+
+export interface FieldOption {
+  value: string;
+  label: string;
+}
+
+export interface FieldValidation {
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  errorMessage?: string;
+}
+
+export interface Service {
+  id: number;
+  type: string;
+  name: string;
+  description: string;
+  endpoint: string;
+  active: boolean;
+  config: any;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServiceRegistrationRequest {
+  type: string;
+  name: string;
+  description: string;
+  endpoint: string;
+  active: boolean;
+  configuration: Record<string, any>;
+  credentials: Record<string, string>;
+}
+
 class APIClient {
   private baseURL: string;
 
@@ -305,6 +371,26 @@ class APIClient {
   // AI
   async getAISuggestions(): Promise<AISuggestion> {
     return this.request('/api/ai/suggestions');
+  }
+
+  // Integration management
+  async getIntegrationSchemas(): Promise<{ schemas: IntegrationSchema[]; count: number }> {
+    return this.request('/api/integrations/schemas');
+  }
+
+  async getIntegrationSchema(type: string): Promise<IntegrationSchema> {
+    return this.request(`/api/integrations/schemas/${encodeURIComponent(type)}`);
+  }
+
+  async getServices(): Promise<{ services: Service[]; count: number }> {
+    return this.request('/api/integrations/services');
+  }
+
+  async registerService(serviceData: ServiceRegistrationRequest): Promise<Service> {
+    return this.request('/api/integrations/services', {
+      method: 'POST',
+      body: JSON.stringify(serviceData),
+    });
   }
 }
 

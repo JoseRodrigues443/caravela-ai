@@ -2,20 +2,24 @@ package api
 
 import (
 	"caravela-ai/src/core/database"
+	"caravela-ai/src/integrations"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"time"
 )
 
 // Handler holds dependencies for API handlers
 type Handler struct {
-	repo *database.Repository
+	repo  *database.Repository
+	store database.DataStore
 }
 
 // NewHandler creates a new API handler
-func NewHandler(repo *database.Repository) *Handler {
-	return &Handler{repo: repo}
+func NewHandler(repo *database.Repository, store database.DataStore) *Handler {
+	return &Handler{repo: repo, store: store}
 }
 
 // Response helpers
@@ -353,4 +357,210 @@ func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
 		"suggestion": "we sugest you work more",
 		"timestamp":  time.Now().Format(time.RFC3339),
 	})
+}
+
+// GetIntegrationSchemas handles GET /api/integrations/schemas
+// @Summary Get available integration schemas
+// @Description Get the configuration schemas for all available integrations
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Success 200 {object} IntegrationSchemasResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integrations/schemas [get]
+func (h *Handler) GetIntegrationSchemas(w http.ResponseWriter, r *http.Request) {
+	schemas := make([]integrations.IntegrationSchema, 0)
+
+	// Get all registered integration types
+	integrationTypes := []string{"github", "slack", "jira"}
+
+	for _, integrationType := range integrationTypes {
+		integrationType := integrations.GetIntegrationByName(integrationType)
+		if integrationType == nil {
+			continue
+		}
+
+		// Create a new instance of the integration
+		integration, ok := reflect.New(integrationType).Interface().(integrations.Integration)
+		if !ok {
+			continue
+		}
+
+		schema := integration.GetSchema()
+		schemas = append(schemas, schema)
+	}
+
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"schemas": schemas,
+		"count":   len(schemas),
+	})
+}
+
+// GetIntegrationSchema handles GET /api/integrations/schemas/{type}
+// @Summary Get integration schema by type
+// @Description Get the configuration schema for a specific integration type
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Param type path string true "Integration type"
+// @Success 200 {object} integrations.IntegrationSchema
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integrations/schemas/{type} [get]
+func (h *Handler) GetIntegrationSchema(w http.ResponseWriter, r *http.Request) {
+	integrationType := r.PathValue("type")
+
+	integrationTypeRef := integrations.GetIntegrationByName(integrationType)
+	if integrationTypeRef == nil {
+		respondError(w, http.StatusNotFound, fmt.Sprintf("Integration type '%s' not found", integrationType))
+		return
+	}
+
+	// Create a new instance of the integration
+	integration, ok := reflect.New(integrationTypeRef).Interface().(integrations.Integration)
+	if !ok {
+		respondError(w, http.StatusInternalServerError, "Failed to create integration instance")
+		return
+	}
+
+	schema := integration.GetSchema()
+	respondJSON(w, http.StatusOK, schema)
+}
+
+// GetServices handles GET /api/integrations/services
+// @Summary Get all registered services
+// @Description Get all registered integration services
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Success 200 {object} ServicesResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integrations/services [get]
+func (h *Handler) GetServices(w http.ResponseWriter, r *http.Request) {
+	services, err := h.store.GetServices()
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"services": services,
+		"count":    len(services),
+	})
+}
+
+// RegisterService handles POST /api/integrations/services
+// @Summary Register a new integration service
+// @Description Register a new integration service with configuration and credentials
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Param service body ServiceRegistrationRequest true "Service registration data"
+// @Success 201 {object} database.Service
+// @Failure 400 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integrations/services [post]
+func (h *Handler) RegisterService(w http.ResponseWriter, r *http.Request) {
+	var req ServiceRegistrationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	// Validate the integration type exists
+	integrationType := integrations.GetIntegrationByName(req.Type)
+	if integrationType == nil {
+		respondError(w, http.StatusBadRequest, fmt.Sprintf("Integration type '%s' not supported", req.Type))
+		return
+	}
+
+	// Create integration instance to validate configuration
+	integration, ok := reflect.New(integrationType).Interface().(integrations.Integration)
+	if !ok {
+		respondError(w, http.StatusInternalServerError, "Failed to create integration instance")
+		return
+	}
+
+	// Merge configuration and credentials
+	config := make(map[string]interface{})
+	for k, v := range req.Configuration {
+		config[k] = v
+	}
+	for k, v := range req.Credentials {
+		config[k] = v
+	}
+
+	// Initialize and validate the integration
+	if err := integration.Initialize(config); err != nil {
+		respondError(w, http.StatusBadRequest, fmt.Sprintf("Invalid configuration: %s", err.Error()))
+		return
+	}
+
+	if err := integration.Validate(); err != nil {
+		respondError(w, http.StatusBadRequest, fmt.Sprintf("Validation failed: %s", err.Error()))
+		return
+	}
+
+	// Create service configuration
+	serviceConfig := &database.ServiceConfig{
+		Settings: req.Configuration,
+	}
+
+	// Create the service
+	service := &database.Service{
+		Type:        req.Type,
+		Name:        req.Name,
+		Description: req.Description,
+		Endpoint:    req.Endpoint,
+		Active:      req.Active,
+	}
+
+	if err := service.SetConfig(serviceConfig); err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to set service configuration")
+		return
+	}
+
+	// Save the service
+	if err := h.store.CreateService(service); err != nil {
+		respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to create service: %s", err.Error()))
+		return
+	}
+
+	// Save credentials if provided
+	if len(req.Credentials) > 0 {
+		credentialData := &database.CredentialData{
+			Credentials: req.Credentials,
+		}
+
+		credentialDataBytes, err := json.Marshal(credentialData)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "Failed to marshal credentials")
+			return
+		}
+
+		credential := &database.Credential{
+			ServiceID:   service.ID,
+			Name:        fmt.Sprintf("%s credentials", req.Name),
+			Description: "Auto-generated credentials for service registration",
+			SecretData:  credentialDataBytes,
+		}
+
+		if err := h.store.CreateCredential(credential); err != nil {
+			respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save credentials: %s", err.Error()))
+			return
+		}
+	}
+
+	respondJSON(w, http.StatusCreated, service)
+}
+
+// ServiceRegistrationRequest represents the request body for service registration
+type ServiceRegistrationRequest struct {
+	Type          string                 `json:"type"`
+	Name          string                 `json:"name"`
+	Description   string                 `json:"description"`
+	Endpoint      string                 `json:"endpoint"`
+	Active        bool                   `json:"active"`
+	Configuration map[string]interface{} `json:"configuration"`
+	Credentials   map[string]string      `json:"credentials"`
 }

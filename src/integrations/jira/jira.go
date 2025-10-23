@@ -171,6 +171,64 @@ func (j *JiraIntegration) GetType() string {
 	return "jira"
 }
 
+// GetSchema returns the configuration schema for Jira integration
+func (j *JiraIntegration) GetSchema() integrations.IntegrationSchema {
+	return integrations.IntegrationSchema{
+		Type:        "jira",
+		Name:        "Jira",
+		Description: "Connect to Jira to track issues, work items, and project management",
+		Icon:        "jira",
+		Fields: []integrations.IntegrationField{
+			{
+				Name:        "baseURL",
+				Label:       "Jira Base URL",
+				Type:        "url",
+				Required:    true,
+				Description: "Your Jira instance URL",
+				Placeholder: "https://yourcompany.atlassian.net",
+				Validation: &integrations.FieldValidation{
+					Pattern:      "^https?://.*",
+					ErrorMessage: "Must be a valid URL",
+				},
+			},
+			{
+				Name:        "username",
+				Label:       "Username",
+				Type:        "text",
+				Required:    true,
+				Description: "Your Jira username or email",
+				Placeholder: "your-email@company.com",
+				Validation: &integrations.FieldValidation{
+					MinLength:    1,
+					ErrorMessage: "Username is required",
+				},
+			},
+			{
+				Name:        "projectKeys",
+				Label:       "Project Keys",
+				Type:        "multiselect",
+				Required:    false,
+				Description: "Specific Jira project keys to monitor (optional)",
+				Placeholder: "Select project keys",
+			},
+		},
+		Credentials: []integrations.IntegrationCredential{
+			{
+				Name:        "apiToken",
+				Label:       "API Token",
+				Type:        "token",
+				Required:    true,
+				Description: "Jira API token for authentication",
+				Placeholder: "Your API token",
+				Validation: &integrations.FieldValidation{
+					MinLength:    20,
+					ErrorMessage: "API token is required",
+				},
+			},
+		},
+	}
+}
+
 // SetDryRun sets the dry run mode for the integration
 func (j *JiraIntegration) SetDryRun(dryRun bool) {
 	j.dryRun = dryRun

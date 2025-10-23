@@ -19,8 +19,8 @@ type Server struct {
 }
 
 // NewServer creates a new API server
-func NewServer(repo *database.Repository, addr string) *Server {
-	handler := NewHandler(repo)
+func NewServer(repo *database.Repository, store database.DataStore, addr string) *Server {
+	handler := NewHandler(repo, store)
 	mux := http.NewServeMux()
 
 	s := &Server{
@@ -67,6 +67,12 @@ func (s *Server) setupRoutes() {
 
 	// AI endpoints
 	s.mux.HandleFunc("GET /api/ai/suggestions", s.handler.GetAISuggestions)
+
+	// Integration management endpoints
+	s.mux.HandleFunc("GET /api/integrations/schemas", s.handler.GetIntegrationSchemas)
+	s.mux.HandleFunc("GET /api/integrations/schemas/{type}", s.handler.GetIntegrationSchema)
+	s.mux.HandleFunc("GET /api/integrations/services", s.handler.GetServices)
+	s.mux.HandleFunc("POST /api/integrations/services", s.handler.RegisterService)
 }
 
 // Start starts the HTTP server
