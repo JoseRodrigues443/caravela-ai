@@ -443,8 +443,51 @@ func (h *Handler) GetServices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Add credentials with placeholders for each service
+	servicesWithCredentials := make([]map[string]interface{}, len(services))
+	for i, service := range services {
+		// Decode and flatten the configuration
+		var configData map[string]interface{}
+		if len(service.Config) > 0 {
+			var serviceConfig database.ServiceConfig
+			if err := json.Unmarshal(service.Config, &serviceConfig); err == nil {
+				configData = serviceConfig.Settings
+			}
+		}
+
+		serviceData := map[string]interface{}{
+			"id":          service.ID,
+			"type":        service.Type,
+			"name":        service.Name,
+			"description": service.Description,
+			"endpoint":    service.Endpoint,
+			"active":      service.Active,
+			"config":      configData, // Flattened configuration
+			"created_at":  service.CreatedAt,
+			"updated_at":  service.UpdatedAt,
+		}
+
+		// Get credentials for this service and add them with placeholders
+		credentials, err := h.store.GetCredentialsByServiceID(service.ID)
+		if err == nil && len(credentials) > 0 {
+			credentialData := make(map[string]string)
+			for _, cred := range credentials {
+				var credData database.CredentialData
+				if err := json.Unmarshal(cred.SecretData, &credData); err == nil {
+					// Replace actual values with placeholders
+					for key := range credData.Credentials {
+						credentialData[key] = "__CARAVELA_SECRET__"
+					}
+				}
+			}
+			serviceData["credentials"] = credentialData
+		}
+
+		servicesWithCredentials[i] = serviceData
+	}
+
 	respondJSON(w, http.StatusOK, map[string]interface{}{
-		"services": services,
+		"services": servicesWithCredentials,
 		"count":    len(services),
 	})
 }
@@ -554,6 +597,282 @@ func (h *Handler) RegisterService(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusCreated, service)
 }
 
+// GetServiceByID handles GET /api/integrations/services/{id}
+// @Summary Get service by ID
+// @Description Get a specific integration service by its ID
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Success 200 {object} database.Service
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integrations/services/{id} [get]
+func (h *Handler) GetServiceByID(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	service, err := h.store.GetServiceByID(id)
+	if err != nil {
+		respondError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if service == nil {
+		respondError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	// Get credentials for this service and add them to the response
+	credentials, err := h.store.GetCredentialsByServiceID(id)
+	if err != nil {
+		// Log error but don't fail the request
+		fmt.Printf("Warning: Failed to get credentials for service %d: %v\n", id, err)
+	}
+
+	// Decode and flatten the configuration
+	var configData map[string]interface{}
+	if len(service.Config) > 0 {
+		var serviceConfig database.ServiceConfig
+		if err := json.Unmarshal(service.Config, &serviceConfig); err == nil {
+			configData = serviceConfig.Settings
+		}
+	}
+
+	// Create response with credentials (using placeholders for secrets)
+	response := map[string]interface{}{
+		"id":          service.ID,
+		"type":        service.Type,
+		"name":        service.Name,
+		"description": service.Description,
+		"endpoint":    service.Endpoint,
+		"active":      service.Active,
+		"config":      configData, // Flattened configuration
+		"created_at":  service.CreatedAt,
+		"updated_at":  service.UpdatedAt,
+	}
+
+	// Add credentials with secret placeholders
+	if len(credentials) > 0 {
+		credentialData := make(map[string]string)
+		for _, cred := range credentials {
+			var credData database.CredentialData
+			if err := json.Unmarshal(cred.SecretData, &credData); err == nil {
+				// Replace actual values with placeholders
+				for key := range credData.Credentials {
+					credentialData[key] = "__CARAVELA_SECRET__"
+				}
+			}
+		}
+		response["credentials"] = credentialData
+	}
+
+	respondJSON(w, http.StatusOK, response)
+}
+
+// UpdateService handles PUT /api/integrations/services/{id}
+// @Summary Update an integration service
+// @Description Update an existing integration service with new configuration
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Param service body ServiceUpdateRequest true "Service update data"
+// @Success 200 {object} database.Service
+// @Failure 400 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integrations/services/{id} [put]
+func (h *Handler) UpdateService(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	var req ServiceUpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	// Get the existing service
+	existingService, err := h.store.GetServiceByID(id)
+	if err != nil {
+		respondError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if existingService == nil {
+		respondError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	// Update service fields if provided
+	if req.Name != "" {
+		existingService.Name = req.Name
+	}
+	if req.Description != "" {
+		existingService.Description = req.Description
+	}
+	if req.Endpoint != "" {
+		existingService.Endpoint = req.Endpoint
+	}
+	if req.Active != nil {
+		existingService.Active = *req.Active
+	}
+
+	// Update configuration if provided
+	if req.Configuration != nil {
+		serviceConfig := &database.ServiceConfig{
+			Settings: req.Configuration,
+		}
+		if err := existingService.SetConfig(serviceConfig); err != nil {
+			respondError(w, http.StatusInternalServerError, "Failed to update service configuration")
+			return
+		}
+	}
+
+	// Update credentials if provided
+	if req.Credentials != nil && len(req.Credentials) > 0 {
+		// Get existing credentials
+		credentials, err := h.store.GetCredentialsByServiceID(id)
+		if err != nil {
+			// If no credentials exist, create new ones (filter out __CARAVELA_SECRET__ values)
+			filteredCredentials := make(map[string]string)
+			for key, value := range req.Credentials {
+				if value != "__CARAVELA_SECRET__" {
+					filteredCredentials[key] = value
+				}
+			}
+
+			if len(filteredCredentials) > 0 {
+				credentialData := &database.CredentialData{
+					Credentials: filteredCredentials,
+				}
+
+				credentialDataBytes, err := json.Marshal(credentialData)
+				if err != nil {
+					respondError(w, http.StatusInternalServerError, "Failed to marshal credentials")
+					return
+				}
+
+				credential := &database.Credential{
+					ServiceID:   existingService.ID,
+					Name:        fmt.Sprintf("%s credentials", existingService.Name),
+					Description: "Auto-generated credentials for service registration",
+					SecretData:  credentialDataBytes,
+				}
+
+				if err := h.store.CreateCredential(credential); err != nil {
+					respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to save credentials: %s", err.Error()))
+					return
+				}
+			}
+		} else {
+			// Update existing credentials - preserve __CARAVELA_SECRET__ values
+			for i := range credentials {
+				var existingCredData database.CredentialData
+				if err := json.Unmarshal(credentials[i].SecretData, &existingCredData); err != nil {
+					respondError(w, http.StatusInternalServerError, "Failed to unmarshal existing credentials")
+					return
+				}
+
+				// Merge new credentials with existing ones, preserving secrets
+				mergedCredentials := make(map[string]string)
+				for key, value := range existingCredData.Credentials {
+					mergedCredentials[key] = value
+				}
+
+				// Update with new values, but skip __CARAVELA_SECRET__ placeholders
+				for key, value := range req.Credentials {
+					if value != "__CARAVELA_SECRET__" {
+						mergedCredentials[key] = value
+					}
+				}
+
+				credentialData := &database.CredentialData{
+					Credentials: mergedCredentials,
+				}
+
+				credentialDataBytes, err := json.Marshal(credentialData)
+				if err != nil {
+					respondError(w, http.StatusInternalServerError, "Failed to marshal credentials")
+					return
+				}
+
+				credentials[i].SecretData = credentialDataBytes
+				if err := h.store.UpdateCredential(&credentials[i]); err != nil {
+					respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to update credentials: %s", err.Error()))
+					return
+				}
+			}
+		}
+	}
+
+	// Save the updated service
+	if err := h.store.UpdateService(existingService); err != nil {
+		respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to update service: %s", err.Error()))
+		return
+	}
+
+	respondJSON(w, http.StatusOK, existingService)
+}
+
+// DeleteService handles DELETE /api/integrations/services/{id}
+// @Summary Delete an integration service
+// @Description Delete an integration service and its associated credentials
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Success 204 "Service deleted successfully"
+// @Failure 400 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integrations/services/{id} [delete]
+func (h *Handler) DeleteService(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	// Check if service exists
+	service, err := h.store.GetServiceByID(id)
+	if err != nil {
+		respondError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if service == nil {
+		respondError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	// Delete associated credentials first
+	credentials, err := h.store.GetCredentialsByServiceID(id)
+	if err == nil {
+		for _, credential := range credentials {
+			if err := h.store.DeleteCredential(credential.ID); err != nil {
+				respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to delete credentials: %s", err.Error()))
+				return
+			}
+		}
+	}
+
+	// Delete the service
+	if err := h.store.DeleteService(id); err != nil {
+		respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to delete service: %s", err.Error()))
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ServiceRegistrationRequest represents the request body for service registration
 type ServiceRegistrationRequest struct {
 	Type          string                 `json:"type"`
@@ -563,4 +882,14 @@ type ServiceRegistrationRequest struct {
 	Active        bool                   `json:"active"`
 	Configuration map[string]interface{} `json:"configuration"`
 	Credentials   map[string]string      `json:"credentials"`
+}
+
+// ServiceUpdateRequest represents the request body for service updates
+type ServiceUpdateRequest struct {
+	Name          string                 `json:"name,omitempty"`
+	Description   string                 `json:"description,omitempty"`
+	Endpoint      string                 `json:"endpoint,omitempty"`
+	Active        *bool                  `json:"active,omitempty"`
+	Configuration map[string]interface{} `json:"configuration,omitempty"`
+	Credentials   map[string]string      `json:"credentials,omitempty"`
 }

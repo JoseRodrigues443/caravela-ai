@@ -216,6 +216,7 @@ export interface Service {
   endpoint: string;
   active: boolean;
   config: any;
+  credentials?: Record<string, string>; // Optional credentials with __CARAVELA_SECRET__ placeholders
   created_at: string;
   updated_at: string;
 }
@@ -231,7 +232,7 @@ export interface ServiceRegistrationRequest {
 }
 
 class APIClient {
-  private baseURL: string;
+  private readonly baseURL: string;
 
   constructor(baseURL: string = API_BASE_URL) {
     this.baseURL = baseURL;
@@ -257,6 +258,11 @@ class APIClient {
           error: response.statusText,
         }));
         throw new Error(error.error || `HTTP ${response.status}`);
+      }
+
+      // Handle responses with no content (like DELETE 204)
+      if (response.status === 204 || response.headers.get('content-length') === '0') {
+        return undefined as T;
       }
 
       return await response.json();
@@ -391,6 +397,23 @@ class APIClient {
       method: 'POST',
       body: JSON.stringify(serviceData),
     });
+  }
+
+  async updateService(id: number, serviceData: Partial<ServiceRegistrationRequest>): Promise<Service> {
+    return this.request(`/api/integrations/services/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(serviceData),
+    });
+  }
+
+  async deleteService(id: number): Promise<void> {
+    return this.request(`/api/integrations/services/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getServiceById(id: number): Promise<Service> {
+    return this.request(`/api/integrations/services/${id}`);
   }
 }
 

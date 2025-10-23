@@ -1,31 +1,86 @@
 import React, { useState, useEffect } from 'react';
 import { apiClient, Service } from '../api/client';
+import { EditServiceModal } from './EditServiceModal';
+import { ConfirmationDialog } from './ConfirmationDialog';
 
 interface IntegrationsListProps {
   onAddIntegration: () => void;
+  refreshTrigger?: number; // Used to trigger a refresh when a new integration is added
 }
 
-export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegration }) => {
+export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegration, refreshTrigger }) => {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [editingService, setEditingService] = useState<Service | null>(null);
+  const [deletingService, setDeletingService] = useState<Service | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const fetchServices = async () => {
+    try {
+      setLoading(true);
+      const response = await apiClient.getServices();
+      setServices(response.services);
+    } catch (err) {
+      console.error('Failed to fetch services:', err);
+      setError('Failed to load integrations');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchServices = async () => {
-      try {
-        setLoading(true);
-        const response = await apiClient.getServices();
-        setServices(response.services);
-      } catch (err) {
-        console.error('Failed to fetch services:', err);
-        setError('Failed to load integrations');
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchServices();
   }, []);
+
+  // Refresh when refreshTrigger changes
+  useEffect(() => {
+    if (refreshTrigger !== undefined) {
+      fetchServices();
+    }
+  }, [refreshTrigger]);
+
+
+  const handleEditService = (service: Service) => {
+    setEditingService(service);
+  };
+
+  const handleDeleteService = (service: Service) => {
+    setDeletingService(service);
+  };
+
+  const handleEditSuccess = (updatedService: Service) => {
+    // Update the services list immediately
+    setServices(services.map(service => 
+      service.id === updatedService.id ? updatedService : service
+    ));
+    // Clear any previous errors
+    setError(null);
+    // Close the modal
+    setEditingService(null);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deletingService) return;
+
+    try {
+      setActionLoading(true);
+      await apiClient.deleteService(deletingService.id);
+      // Update the services list immediately
+      setServices(services.filter(service => service.id !== deletingService.id));
+      // Close the modal
+      setDeletingService(null);
+    } catch (err) {
+      console.error('Failed to delete service:', err);
+      setError('Failed to delete integration. Please try again.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteCancel = () => {
+    setDeletingService(null);
+  };
 
   const getIntegrationIcon = (type: string) => {
     switch (type) {
@@ -69,20 +124,20 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
     }
   };
 
-  const getStatusBadge = (active: boolean) => {
-    if (active) {
-      return (
-        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
-          Active
-        </span>
-      );
-    } else {
-      return (
-        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-600 dark:text-yellow-500">
-          Inactive
-        </span>
-      );
-    }
+  const getActiveStatusBadge = () => {
+    return (
+      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
+        Active
+      </span>
+    );
+  };
+
+  const getInactiveStatusBadge = () => {
+    return (
+      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-600 dark:text-yellow-500">
+        Inactive
+      </span>
+    );
   };
 
   if (loading) {
@@ -115,7 +170,7 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
         </div>
       ) : (
         services.map((service) => (
-          <div key={service.id} className="flex items-center justify-between p-3 glass rounded-lg card-hover">
+          <div key={service.id} className="flex items-center justify-between p-3 glass rounded-lg card-hover group">
             <div className="flex items-center space-x-3">
               <div className={`w-8 h-8 ${getIntegrationColor(service.type)} rounded-lg flex items-center justify-center`}>
                 {getIntegrationIcon(service.type)}
@@ -125,10 +180,53 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
                 <div className="text-xs text-muted-foreground capitalize">{service.type}</div>
               </div>
             </div>
-            {getStatusBadge(service.active)}
+            <div className="flex items-center space-x-2">
+              {service.active ? getActiveStatusBadge() : getInactiveStatusBadge()}
+              <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  onClick={() => handleEditService(service)}
+                  className="p-1 text-muted-foreground hover:text-caravela-teal transition-colors"
+                  title="Edit integration"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => handleDeleteService(service)}
+                  className="p-1 text-muted-foreground hover:text-red-500 transition-colors"
+                  title="Delete integration"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </button>
+              </div>
+            </div>
           </div>
         ))
       )}
+
+      {/* Edit Service Modal */}
+      {editingService && (
+        <EditServiceModal
+          service={editingService}
+          onClose={() => setEditingService(null)}
+          onSuccess={handleEditSuccess}
+        />
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      <ConfirmationDialog
+        isOpen={deletingService !== null}
+        title="Delete Integration"
+        message={`Are you sure you want to delete "${deletingService?.name}"? This action cannot be undone.`}
+        confirmText={actionLoading ? "Deleting..." : "Delete"}
+        cancelText="Cancel"
+        onConfirm={handleDeleteConfirm}
+        onCancel={handleDeleteCancel}
+        variant="danger"
+      />
     </div>
   );
 };

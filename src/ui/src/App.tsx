@@ -22,6 +22,7 @@ function App() {
   const [aiSuggestion, setAiSuggestion] = useState<AISuggestion | null>(null);
   const [loading, setLoading] = useState(true);
   const [showIntegrationModal, setShowIntegrationModal] = useState(false);
+  const [integrationRefreshTrigger, setIntegrationRefreshTrigger] = useState(0);
   
   useTheme(); // Keep this for theme application
   const { 
@@ -73,7 +74,8 @@ function App() {
   const handleIntegrationSuccess = (service: Service) => {
     console.log('Integration registered successfully:', service);
     setShowIntegrationModal(false);
-    // Optionally refresh the integrations list or show a success message
+    // Trigger a refresh of the integrations list
+    setIntegrationRefreshTrigger(prev => prev + 1);
   };
 
   // Helper function to get notification color based on source
@@ -355,7 +357,10 @@ function App() {
             <div className="text-sm font-medium text-foreground mb-3">Connected Services</div>
             
             <div className="flex-1 flex flex-col">
-              <IntegrationsList onAddIntegration={() => setShowIntegrationModal(true)} />
+              <IntegrationsList 
+                onAddIntegration={() => setShowIntegrationModal(true)} 
+                refreshTrigger={integrationRefreshTrigger}
+              />
             </div>
 
             <button 

@@ -72,7 +72,10 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("GET /api/integrations/schemas", s.handler.GetIntegrationSchemas)
 	s.mux.HandleFunc("GET /api/integrations/schemas/{type}", s.handler.GetIntegrationSchema)
 	s.mux.HandleFunc("GET /api/integrations/services", s.handler.GetServices)
+	s.mux.HandleFunc("GET /api/integrations/services/{id}", s.handler.GetServiceByID)
 	s.mux.HandleFunc("POST /api/integrations/services", s.handler.RegisterService)
+	s.mux.HandleFunc("PUT /api/integrations/services/{id}", s.handler.UpdateService)
+	s.mux.HandleFunc("DELETE /api/integrations/services/{id}", s.handler.DeleteService)
 }
 
 // Start starts the HTTP server

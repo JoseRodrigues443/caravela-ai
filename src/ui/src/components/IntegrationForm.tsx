@@ -310,6 +310,39 @@ export const IntegrationForm: React.FC<IntegrationFormProps> = ({ schema, onSucc
         <p className="text-sm text-muted-foreground mb-6">{schema.description}</p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Basic Information */}
+          <div className="space-y-4">
+            <h3 className="text-sm font-medium text-foreground">Basic Information</h3>
+            
+            <div className="space-y-1">
+              <label htmlFor="integration-name" className="text-sm font-medium text-foreground">
+                Integration Name
+              </label>
+              <input
+                id="integration-name"
+                type="text"
+                value={formData.name || ''}
+                onChange={(e) => handleFieldChange('name', e.target.value, {})}
+                placeholder={`${schema.name} Integration`}
+                className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-caravela-teal/50"
+              />
+              <p className="text-xs text-muted-foreground">Optional: Custom name for this integration</p>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="integration-description" className="text-sm font-medium text-foreground">Description</label>
+              <input
+                id="integration-description"
+                type="text"
+                value={formData.description || ''}
+                onChange={(e) => handleFieldChange('description', e.target.value, {})}
+                placeholder={`Integration with ${schema.name}`}
+                className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-caravela-teal/50"
+              />
+              <p className="text-xs text-muted-foreground">Optional: Description for this integration</p>
+            </div>
+          </div>
+
           {/* Configuration Fields */}
           {schema.fields.length > 0 && (
             <div className="space-y-4">
