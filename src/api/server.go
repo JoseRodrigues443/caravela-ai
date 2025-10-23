@@ -67,6 +67,8 @@ func (s *Server) setupRoutes() {
 
 	// AI endpoints
 	s.mux.HandleFunc("GET /api/ai/suggestions", s.handler.GetAISuggestions)
+	s.mux.HandleFunc("GET /api/ai/settings", s.handler.GetAISettings)
+	s.mux.HandleFunc("PUT /api/ai/settings", s.handler.UpdateAISettings)
 
 	// Integration management endpoints
 	s.mux.HandleFunc("GET /api/integrations/schemas", s.handler.GetIntegrationSchemas)

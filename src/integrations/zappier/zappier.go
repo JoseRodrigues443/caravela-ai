@@ -1,4 +1,4 @@
-package integrations
+package zappier
 
 import (
 	"bytes"
@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"caravela-ai/src/integrations"
 )
 
 // ZapierIntegration implements the Integration interface for Zapier
@@ -1103,8 +1105,8 @@ func (z *ZapierIntegration) GetTaskDetails(ctx context.Context, taskID string) (
 	return &task, nil
 }
 
-// GetNotifications fetches recent notifications
-func (z *ZapierIntegration) GetNotifications(ctx context.Context, limit int) ([]ZapierNotification, error) {
+// GetZapierNotifications fetches recent notifications
+func (z *ZapierIntegration) GetZapierNotifications(ctx context.Context, limit int) ([]ZapierNotification, error) {
 	if err := z.Validate(); err != nil {
 		return nil, err
 	}
@@ -1302,4 +1304,138 @@ func (z *ZapierIntegration) MoveZapToFolder(ctx context.Context, zapID string, f
 	}
 
 	return nil
+}
+
+// Interface implementations for the Integration interface
+
+// SetDryRun sets the dry run mode for testing
+func (z *ZapierIntegration) SetDryRun(dryRun bool) {
+	// Zapier integration doesn't use dry run mode
+}
+
+// GetSchema returns the configuration schema for Zapier integration
+func (z *ZapierIntegration) GetSchema() integrations.IntegrationSchema {
+	return integrations.IntegrationSchema{
+		Type:        "zapier",
+		Name:        "Zapier",
+		Description: "Connect to Zapier to track automations, tasks, and workflows",
+		Fields: []integrations.IntegrationField{
+			{
+				Name:        "base_url",
+				Label:       "Base URL",
+				Type:        "string",
+				Required:    false,
+				Description: "Zapier API base URL",
+				Default:     "https://api.zapier.com/v1",
+			},
+			{
+				Name:        "workspace_id",
+				Label:       "Workspace ID",
+				Type:        "string",
+				Required:    false,
+				Description: "Zapier workspace ID (optional)",
+			},
+		},
+		Credentials: []integrations.IntegrationCredential{
+			{
+				Name:        "api_key",
+				Label:       "API Key",
+				Type:        "password",
+				Required:    true,
+				Description: "Your Zapier API key",
+			},
+		},
+	}
+}
+
+// GetUsers implements the Integration interface
+func (z *ZapierIntegration) GetUsers(ctx context.Context) ([]integrations.GenericUser, error) {
+	// Zapier doesn't have a traditional user concept
+	return []integrations.GenericUser{}, nil
+}
+
+// GetIssues implements the Integration interface
+func (z *ZapierIntegration) GetIssues(ctx context.Context) ([]integrations.GenericIssue, error) {
+	// Zapier doesn't have issues
+	return []integrations.GenericIssue{}, nil
+}
+
+// GetPullRequests implements the Integration interface
+func (z *ZapierIntegration) GetPullRequests(ctx context.Context) ([]integrations.GenericPullRequest, error) {
+	// Zapier doesn't have pull requests
+	return []integrations.GenericPullRequest{}, nil
+}
+
+// GetWorkItems implements the Integration interface
+func (z *ZapierIntegration) GetWorkItems(ctx context.Context) ([]integrations.GenericWorkItem, error) {
+	// Convert Zapier tasks to work items
+	tasks, err := z.GetRecentTasks(ctx, 50)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]integrations.GenericWorkItem, len(tasks))
+	for i, task := range tasks {
+		result[i] = integrations.GenericWorkItem{
+			ID:          task.ID,
+			Type:        "task",
+			Title:       task.ZapTitle,
+			Description: fmt.Sprintf("Task execution for %s", task.ZapTitle),
+			Status:      task.Status,
+			CreatedAt:   task.ExecutedAt.Format(time.RFC3339),
+			Source:      "zapier",
+			Metadata: map[string]string{
+				"zap_id":         task.ZapID,
+				"trigger_app":    task.TriggerApp,
+				"duration_ms":    fmt.Sprintf("%d", task.Duration),
+				"attempt_number": fmt.Sprintf("%d", task.AttemptNumber),
+			},
+		}
+	}
+
+	return result, nil
+}
+
+// GetNotifications implements the Integration interface
+func (z *ZapierIntegration) GetNotifications(ctx context.Context) ([]integrations.GenericNotification, error) {
+	notifications, err := z.GetZapierNotifications(ctx, 50)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]integrations.GenericNotification, len(notifications))
+	for i, notification := range notifications {
+		result[i] = integrations.GenericNotification{
+			ID:        notification.ID,
+			Type:      notification.Type,
+			Title:     notification.ZapTitle,
+			Content:   notification.Message,
+			CreatedAt: notification.CreatedAt.Format(time.RFC3339),
+			URL:       notification.Link,
+			IsRead:    notification.IsRead,
+			Source:    "zapier",
+			Metadata: map[string]string{
+				"zap_id": notification.ZapID,
+			},
+		}
+	}
+
+	return result, nil
+}
+
+// GetMessages implements the Integration interface
+func (z *ZapierIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
+	// Zapier doesn't have messages
+	return []integrations.GenericMessage{}, nil
+}
+
+// GetChannels implements the Integration interface
+func (z *ZapierIntegration) GetChannels(ctx context.Context) ([]integrations.GenericChannel, error) {
+	// Zapier doesn't have channels
+	return []integrations.GenericChannel{}, nil
+}
+
+// init registers the Zapier integration with the registry
+func init() {
+	integrations.RegisterIntegration("zapier", &ZapierIntegration{})
 }

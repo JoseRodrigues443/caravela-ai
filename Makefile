@@ -87,7 +87,7 @@ dev: dev-tools
 	@echo "Press Ctrl+C to stop both processes"
 	@echo ""
 	@trap 'kill 0' EXIT; \
-	air -c .air.toml & \
+	PATH="$(HOME)/go/bin:$(PATH)" air -c .air.toml & \
 	AIR_PID=$$!; \
 	sleep 3; \
 	cd src/ui && npm run dev & \

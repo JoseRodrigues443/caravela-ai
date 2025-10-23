@@ -5,6 +5,7 @@ import { icons } from './icons';
 import { apiClient, GenericNotification, AISuggestion, Service } from './api/client';
 import { IntegrationSelector } from './components/IntegrationSelector';
 import { IntegrationsList } from './components/IntegrationsList';
+import { AISettings } from './components/AISettings';
 
 // Extend Window interface for Tauri
 declare global {
@@ -23,6 +24,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [showIntegrationModal, setShowIntegrationModal] = useState(false);
   const [integrationRefreshTrigger, setIntegrationRefreshTrigger] = useState(0);
+  const [settingsTab, setSettingsTab] = useState('app');
   
   useTheme(); // Keep this for theme application
   const { 
@@ -373,97 +375,134 @@ function App() {
         )}
 
         {activeTab === 'settings' && (
-          <div className="p-4 space-y-4">
-            <div className="text-sm font-medium text-foreground mb-3">Application Settings</div>
-            
-            {settingsLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <div className="text-sm text-muted-foreground">Loading settings...</div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-medium text-foreground">Dark Mode</div>
-                    <div className="text-xs text-muted-foreground">
-                      {settings.dark_mode ? 'Dark theme enabled' : 'Light theme enabled'}
+          <div className="h-full flex flex-col">
+            {/* Settings Tabs */}
+            <div className="flex border-b border-border">
+              <button
+                onClick={() => setSettingsTab('app')}
+                className={`px-4 py-3 text-sm font-medium transition-all ${
+                  settingsTab === 'app'
+                    ? 'text-caravela-teal border-b-2 border-caravela-teal'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                App Settings
+              </button>
+              <button
+                onClick={() => setSettingsTab('ai')}
+                className={`px-4 py-3 text-sm font-medium transition-all ${
+                  settingsTab === 'ai'
+                    ? 'text-caravela-teal border-b-2 border-caravela-teal'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                AI Settings
+              </button>
+            </div>
+
+            {/* Settings Content */}
+            <div className="flex-1 overflow-y-auto">
+              {settingsTab === 'app' && (
+                <div className="p-4 space-y-4">
+                  <div className="text-sm font-medium text-foreground mb-3">Application Settings</div>
+                  
+                  {settingsLoading ? (
+                    <div className="flex items-center justify-center py-8">
+                      <div className="text-sm text-muted-foreground">Loading settings...</div>
                     </div>
-                  </div>
-                  <button 
-                    className={`w-11 h-6 rounded-full relative transition-colors ${
-                      settings.dark_mode ? 'bg-caravela-teal' : 'bg-muted'
-                    }`}
-                    onClick={handleDarkModeToggle}
-                  >
-                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
-                      settings.dark_mode ? 'right-1' : 'left-1'
-                    }`}></div>
-                  </button>
-                </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-sm font-medium text-foreground">Dark Mode</div>
+                          <div className="text-xs text-muted-foreground">
+                            {settings.dark_mode ? 'Dark theme enabled' : 'Light theme enabled'}
+                          </div>
+                        </div>
+                        <button 
+                          className={`w-11 h-6 rounded-full relative transition-colors ${
+                            settings.dark_mode ? 'bg-caravela-teal' : 'bg-muted'
+                          }`}
+                          onClick={handleDarkModeToggle}
+                        >
+                          <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                            settings.dark_mode ? 'right-1' : 'left-1'
+                          }`}></div>
+                        </button>
+                      </div>
 
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-medium text-foreground">Always on Top</div>
-                    <div className="text-xs text-muted-foreground">Keep window above other applications</div>
-                  </div>
-                  <button 
-                    className={`w-11 h-6 rounded-full relative transition-colors ${
-                      settings.always_on_top ? 'bg-caravela-teal' : 'bg-muted'
-                    }`}
-                    onClick={toggleAlwaysOnTop}
-                  >
-                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
-                      settings.always_on_top ? 'right-1' : 'left-1'
-                    }`}></div>
-                  </button>
-                </div>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-sm font-medium text-foreground">Always on Top</div>
+                          <div className="text-xs text-muted-foreground">Keep window above other applications</div>
+                        </div>
+                        <button 
+                          className={`w-11 h-6 rounded-full relative transition-colors ${
+                            settings.always_on_top ? 'bg-caravela-teal' : 'bg-muted'
+                          }`}
+                          onClick={toggleAlwaysOnTop}
+                        >
+                          <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                            settings.always_on_top ? 'right-1' : 'left-1'
+                          }`}></div>
+                        </button>
+                      </div>
 
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-medium text-foreground">Auto-start</div>
-                    <div className="text-xs text-muted-foreground">Launch Caravela AI on system startup</div>
-                  </div>
-                  <button 
-                    className={`w-11 h-6 rounded-full relative transition-colors ${
-                      settings.auto_start ? 'bg-caravela-teal' : 'bg-muted'
-                    }`}
-                    onClick={toggleAutoStart}
-                  >
-                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
-                      settings.auto_start ? 'right-1' : 'left-1'
-                    }`}></div>
-                  </button>
-                </div>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-sm font-medium text-foreground">Auto-start</div>
+                          <div className="text-xs text-muted-foreground">Launch Caravela AI on system startup</div>
+                        </div>
+                        <button 
+                          className={`w-11 h-6 rounded-full relative transition-colors ${
+                            settings.auto_start ? 'bg-caravela-teal' : 'bg-muted'
+                          }`}
+                          onClick={toggleAutoStart}
+                        >
+                          <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                            settings.auto_start ? 'right-1' : 'left-1'
+                          }`}></div>
+                        </button>
+                      </div>
 
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-medium text-foreground">Notifications</div>
-                    <div className="text-xs text-muted-foreground">Show desktop notifications for events</div>
-                  </div>
-                  <button 
-                    className={`w-11 h-6 rounded-full relative transition-colors ${
-                      settings.notifications ? 'bg-caravela-teal' : 'bg-muted'
-                    }`}
-                    onClick={toggleNotifications}
-                  >
-                    <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
-                      settings.notifications ? 'right-1' : 'left-1'
-                    }`}></div>
-                  </button>
-                </div>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-sm font-medium text-foreground">Notifications</div>
+                          <div className="text-xs text-muted-foreground">Show desktop notifications for events</div>
+                        </div>
+                        <button 
+                          className={`w-11 h-6 rounded-full relative transition-colors ${
+                            settings.notifications ? 'bg-caravela-teal' : 'bg-muted'
+                          }`}
+                          onClick={toggleNotifications}
+                        >
+                          <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                            settings.notifications ? 'right-1' : 'left-1'
+                          }`}></div>
+                        </button>
+                      </div>
 
-                {settings.notifications && (
-                  <div className="pt-2">
-                    <button 
-                      className="w-full p-2 text-xs text-caravela-teal hover:text-caravela-teal/80 transition-colors"
-                      onClick={sendTestNotification}
-                    >
-                      Test Notification
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+                      {settings.notifications && (
+                        <div className="pt-2">
+                          <button 
+                            className="w-full p-2 text-xs text-caravela-teal hover:text-caravela-teal/80 transition-colors"
+                            onClick={sendTestNotification}
+                          >
+                            Test Notification
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {settingsTab === 'ai' && (
+                <div className="p-4">
+                  <AISettings />
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

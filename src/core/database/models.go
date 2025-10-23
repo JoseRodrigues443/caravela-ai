@@ -70,6 +70,15 @@ type CredentialData struct {
 	Credentials map[string]string `json:"credentials"` // Key-value pairs of credentials
 }
 
+// AISettings represents AI configuration settings
+type AISettings struct {
+	ID        int64     `json:"id"`
+	AllowAI   bool      `json:"allow_ai"`  // Whether AI features are enabled
+	Blacklist []string  `json:"blacklist"` // List of integration types that are blacklisted from AI
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // DataStore defines the interface for database operations
 type DataStore interface {
 	// User operations
@@ -93,4 +102,9 @@ type DataStore interface {
 	CreateCredential(cred *Credential) error
 	UpdateCredential(cred *Credential) error
 	DeleteCredential(id int64) error
+
+	// AI Settings operations
+	GetAISettings() (*AISettings, error)
+	CreateAISettings(settings *AISettings) error
+	UpdateAISettings(settings *AISettings) error
 }

@@ -3,6 +3,7 @@ package database
 import (
 	"caravela-ai/src/core/crypto"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -459,4 +460,102 @@ func NewDataStoreFromDB(db *sql.DB) (DataStore, error) {
 		encryptor: encryptor,
 		store:     store,
 	}, nil
+}
+
+// AI Settings operations
+func (s *SQLiteStore) GetAISettings() (*AISettings, error) {
+	query := `SELECT id, allow_ai, blacklist, created_at, updated_at FROM ai_settings LIMIT 1`
+	row := s.db.QueryRow(query)
+
+	var settings AISettings
+	var blacklistJSON string
+	err := row.Scan(
+		&settings.ID,
+		&settings.AllowAI,
+		&blacklistJSON,
+		&settings.CreatedAt,
+		&settings.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			// Return default settings if none exist
+			return &AISettings{
+				ID:        1,
+				AllowAI:   true,
+				Blacklist: []string{},
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+			}, nil
+		}
+		return nil, fmt.Errorf("failed to get AI settings: %w", err)
+	}
+
+	// Parse blacklist JSON
+	if blacklistJSON != "" {
+		if err := json.Unmarshal([]byte(blacklistJSON), &settings.Blacklist); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal blacklist: %w", err)
+		}
+	}
+
+	return &settings, nil
+}
+
+func (s *SQLiteStore) CreateAISettings(settings *AISettings) error {
+	now := time.Now()
+	settings.CreatedAt = now
+	settings.UpdatedAt = now
+
+	// Marshal blacklist to JSON
+	blacklistJSON, err := json.Marshal(settings.Blacklist)
+	if err != nil {
+		return fmt.Errorf("failed to marshal blacklist: %w", err)
+	}
+
+	query := `INSERT INTO ai_settings (allow_ai, blacklist, created_at, updated_at) 
+			  VALUES (?, ?, ?, ?)`
+	result, err := s.db.Exec(
+		query,
+		settings.AllowAI,
+		blacklistJSON,
+		settings.CreatedAt,
+		settings.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create AI settings: %w", err)
+	}
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("failed to get AI settings ID: %w", err)
+	}
+	settings.ID = id
+
+	return nil
+}
+
+func (s *SQLiteStore) UpdateAISettings(settings *AISettings) error {
+	settings.UpdatedAt = time.Now()
+
+	// Marshal blacklist to JSON
+	blacklistJSON, err := json.Marshal(settings.Blacklist)
+	if err != nil {
+		return fmt.Errorf("failed to marshal blacklist: %w", err)
+	}
+
+	// Use INSERT OR REPLACE to handle both create and update cases
+	query := `INSERT OR REPLACE INTO ai_settings (id, allow_ai, blacklist, created_at, updated_at) 
+			  VALUES (?, ?, ?, ?, ?)`
+	_, err = s.db.Exec(
+		query,
+		settings.ID,
+		settings.AllowAI,
+		blacklistJSON,
+		settings.CreatedAt,
+		settings.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update AI settings: %w", err)
+	}
+
+	return nil
 }

@@ -72,6 +72,11 @@ func InitializeSchema(db *sql.DB) error {
 		return fmt.Errorf("failed to create reactions table: %w", err)
 	}
 
+	// Create AI settings table
+	if err := createAISettingsTable(db); err != nil {
+		return fmt.Errorf("failed to create AI settings table: %w", err)
+	}
+
 	return nil
 }
 
@@ -298,6 +303,18 @@ func createReactionsTable(db *sql.DB) error {
 		FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
 		FOREIGN KEY (comment_id) REFERENCES comments(id) ON DELETE CASCADE,
 		CHECK (message_id IS NOT NULL OR comment_id IS NOT NULL)
+	)`)
+	return err
+}
+
+func createAISettingsTable(db *sql.DB) error {
+	_, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS ai_settings (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		allow_ai BOOLEAN DEFAULT TRUE,
+		blacklist TEXT, -- JSON array of integration types
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	)`)
 	return err
 }

@@ -1,4 +1,4 @@
-package integrations
+package zappier
 
 import (
 	"context"

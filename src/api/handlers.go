@@ -372,7 +372,7 @@ func (h *Handler) GetIntegrationSchemas(w http.ResponseWriter, r *http.Request) 
 	schemas := make([]integrations.IntegrationSchema, 0)
 
 	// Get all registered integration types
-	integrationTypes := []string{"github", "slack", "jira"}
+	integrationTypes := []string{"github", "gitlab", "slack", "jira", "zapier"}
 
 	for _, integrationType := range integrationTypes {
 		integrationType := integrations.GetIntegrationByName(integrationType)
@@ -892,4 +892,65 @@ type ServiceUpdateRequest struct {
 	Active        *bool                  `json:"active,omitempty"`
 	Configuration map[string]interface{} `json:"configuration,omitempty"`
 	Credentials   map[string]string      `json:"credentials,omitempty"`
+}
+
+// GetAISettings handles GET /api/ai/settings
+// @Summary Get AI settings
+// @Description Get current AI configuration settings
+// @Tags AI
+// @Accept json
+// @Produce json
+// @Success 200 {object} AISettingsResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/ai/settings [get]
+func (h *Handler) GetAISettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := h.store.GetAISettings()
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	respondJSON(w, http.StatusOK, settings)
+}
+
+// UpdateAISettings handles PUT /api/ai/settings
+// @Summary Update AI settings
+// @Description Update AI configuration settings
+// @Tags AI
+// @Accept json
+// @Produce json
+// @Param settings body AISettingsUpdateRequest true "AI settings update data"
+// @Success 200 {object} AISettingsResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/ai/settings [put]
+func (h *Handler) UpdateAISettings(w http.ResponseWriter, r *http.Request) {
+	var req AISettingsUpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	// Get existing settings
+	settings, err := h.store.GetAISettings()
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Update fields if provided
+	if req.AllowAI != nil {
+		settings.AllowAI = *req.AllowAI
+	}
+	if req.Blacklist != nil {
+		settings.Blacklist = req.Blacklist
+	}
+
+	// Save the updated settings
+	if err := h.store.UpdateAISettings(settings); err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	respondJSON(w, http.StatusOK, settings)
 }

@@ -12,9 +12,11 @@ import (
 	"time"
 
 	// Import integrations to ensure they register themselves
+	_ "caravela-ai/src/integrations/gilab"
 	_ "caravela-ai/src/integrations/github"
 	_ "caravela-ai/src/integrations/jira"
 	_ "caravela-ai/src/integrations/slack"
+	_ "caravela-ai/src/integrations/zappier"
 )
 
 // Manager handles service lifecycle and pipeline execution

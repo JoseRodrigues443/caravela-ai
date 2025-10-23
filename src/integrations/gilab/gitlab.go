@@ -1,6 +1,7 @@
 package integrations
 
 import (
+	"caravela-ai/src/integrations"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ type GitLabIntegration struct {
 	Projects    []string
 	client      *graphql.Client
 	initialized bool
+	dryRun      bool
 }
 
 // GitLabMergeRequest represents a GitLab merge request
@@ -739,9 +741,157 @@ func (g *GitLabIntegration) GetSecurityAlerts(ctx context.Context) ([]SecurityAl
 	return alerts, nil
 }
 
+// Interface implementations
+
+// GetUsers implements the Integration interface
+func (g *GitLabIntegration) GetUsers(ctx context.Context) ([]integrations.GenericUser, error) {
+	// GitLab doesn't have a direct equivalent to GitHub users in the same way
+	// This would typically fetch project members or group members
+	return []integrations.GenericUser{}, nil
+}
+
+// GetIssues implements the Integration interface
+func (g *GitLabIntegration) GetIssues(ctx context.Context) ([]integrations.GenericIssue, error) {
+	issues, err := g.GetAssignedIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert to generic issues
+	result := make([]integrations.GenericIssue, len(issues))
+	for i, issue := range issues {
+		// Convert Issue to GitLabIssue for the mapper
+		gitlabIssue := GitLabIssue{
+			ID:          issue.ID,
+			IID:         issue.IID,
+			Title:       issue.Title,
+			Description: issue.Body,
+			State:       "opened", // Default state since Issue doesn't have State
+			CreatedAt:   issue.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:   issue.UpdatedAt.Format(time.RFC3339),
+			WebURL:      issue.WebURL,
+			Labels:      issue.Labels,
+			Project:     issue.Project,
+		}
+		result[i] = g.ToGenericIssue(gitlabIssue)
+	}
+	return result, nil
+}
+
+// GetPullRequests implements the Integration interface
+func (g *GitLabIntegration) GetPullRequests(ctx context.Context) ([]integrations.GenericPullRequest, error) {
+	mrs, err := g.GetMergeRequestsNeedingReview(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert to generic pull requests
+	result := make([]integrations.GenericPullRequest, len(mrs))
+	for i, mr := range mrs {
+		result[i] = g.ToGenericPullRequest(mr)
+	}
+	return result, nil
+}
+
+// GetWorkItems implements the Integration interface
+func (g *GitLabIntegration) GetWorkItems(ctx context.Context) ([]integrations.GenericWorkItem, error) {
+	// GitLab doesn't have a direct work items concept like Jira
+	// This could be implemented using GitLab issues or epics
+	return []integrations.GenericWorkItem{}, nil
+}
+
+// GetNotifications implements the Integration interface
+func (g *GitLabIntegration) GetNotifications(ctx context.Context) ([]integrations.GenericNotification, error) {
+	alerts, err := g.GetSecurityAlerts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]integrations.GenericNotification, len(alerts))
+	for i, alert := range alerts {
+		// Convert SecurityAlert to GitLabNotification for the mapper
+		gitlabNotif := GitLabNotification{
+			ID:        alert.ID,
+			Title:     "Security Alert", // SecurityAlert doesn't have Title
+			Message:   alert.Description,
+			CreatedAt: alert.CreatedAt.Format(time.RFC3339),
+			URL:       alert.URL,
+		}
+		result[i] = g.ToGenericNotification(gitlabNotif)
+	}
+	return result, nil
+}
+
+// GetMessages implements the Integration interface
+func (g *GitLabIntegration) GetMessages(ctx context.Context) ([]integrations.GenericMessage, error) {
+	// GitLab doesn't have messaging like Slack
+	return []integrations.GenericMessage{}, nil
+}
+
+// GetChannels implements the Integration interface
+func (g *GitLabIntegration) GetChannels(ctx context.Context) ([]integrations.GenericChannel, error) {
+	// GitLab doesn't have channels like Slack
+	return []integrations.GenericChannel{}, nil
+}
+
+// SetDryRun implements the Integration interface
+func (g *GitLabIntegration) SetDryRun(dryRun bool) {
+	g.dryRun = dryRun
+}
+
+// GetSchema implements the Integration interface
+func (g *GitLabIntegration) GetSchema() integrations.IntegrationSchema {
+	return integrations.IntegrationSchema{
+		Type:        "gitlab",
+		Name:        "GitLab",
+		Description: "Connect to GitLab repositories to track merge requests, issues, and project management",
+		Fields: []integrations.IntegrationField{
+			{
+				Name:        "username",
+				Label:       "Username",
+				Type:        "text",
+				Required:    true,
+				Description: "Your GitLab username",
+				Placeholder: "your-username",
+			},
+			{
+				Name:        "groups",
+				Label:       "Groups",
+				Type:        "multiselect",
+				Required:    false,
+				Description: "GitLab groups to monitor",
+				Placeholder: "Select groups...",
+			},
+			{
+				Name:        "projects",
+				Label:       "Projects",
+				Type:        "multiselect",
+				Required:    false,
+				Description: "Specific projects to monitor",
+				Placeholder: "Select projects...",
+			},
+		},
+		Credentials: []integrations.IntegrationCredential{
+			{
+				Name:        "token",
+				Label:       "Access Token",
+				Type:        "token",
+				Required:    true,
+				Description: "GitLab personal access token",
+				Placeholder: "glpat-...",
+			},
+		},
+	}
+}
+
 // NewGitLabIntegration creates a new GitLab integration instance
 func NewGitLabIntegration(name string) *GitLabIntegration {
 	return &GitLabIntegration{
 		Name: name,
 	}
+}
+
+func init() {
+	// Register this integration with the registry
+	integrations.RegisterIntegration("gitlab", &GitLabIntegration{})
 }

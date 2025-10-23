@@ -164,6 +164,19 @@ export interface AISuggestion {
   timestamp: string;
 }
 
+export interface AISettings {
+  id: number;
+  allow_ai: boolean;
+  blacklist: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AISettingsUpdateRequest {
+  allow_ai?: boolean;
+  blacklist?: string[];
+}
+
 // Integration types
 export interface IntegrationField {
   name: string;
@@ -377,6 +390,17 @@ class APIClient {
   // AI
   async getAISuggestions(): Promise<AISuggestion> {
     return this.request('/api/ai/suggestions');
+  }
+
+  async getAISettings(): Promise<AISettings> {
+    return this.request('/api/ai/settings');
+  }
+
+  async updateAISettings(settings: AISettingsUpdateRequest): Promise<AISettings> {
+    return this.request('/api/ai/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    });
   }
 
   // Integration management

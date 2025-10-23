@@ -88,3 +88,20 @@ type HealthResponse struct {
 type ErrorResponse struct {
 	Error string `json:"error" example:"error message"`
 }
+
+// AISettingsResponse represents the response for AI settings endpoints
+// @Description AI configuration settings
+type AISettingsResponse struct {
+	ID        int64    `json:"id" example:"1"`
+	AllowAI   bool     `json:"allow_ai" example:"true"`
+	Blacklist []string `json:"blacklist" example:"[\"github\", \"slack\"]"`
+	CreatedAt string   `json:"created_at" example:"2024-01-01T00:00:00Z"`
+	UpdatedAt string   `json:"updated_at" example:"2024-01-01T00:00:00Z"`
+}
+
+// AISettingsUpdateRequest represents the request body for AI settings updates
+// @Description AI settings update data
+type AISettingsUpdateRequest struct {
+	AllowAI   *bool    `json:"allow_ai,omitempty" example:"true"`
+	Blacklist []string `json:"blacklist,omitempty" example:"[\"github\", \"slack\"]"`
+}
