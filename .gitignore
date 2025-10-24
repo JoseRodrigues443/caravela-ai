@@ -26,3 +26,18 @@ go.work.sum
 demo.db
 caravela.db
 bin/caravela-ai
+
+# Build artifacts
+caravela
+caravela-ai
+tmp/
+
+# Node.js
+node_modules/
+dist/
+build/
+
+# Package manager lock files (keep only package-lock.json)
+bun.lockb
+pnpm-lock.yaml
+yarn.lock
