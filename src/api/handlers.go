@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -35,7 +36,10 @@ func respondJSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if data != nil {
-		json.NewEncoder(w).Encode(data)
+		if err := json.NewEncoder(w).Encode(data); err != nil {
+			// Log error but don't fail the request since headers are already written
+			log.Printf("Failed to encode JSON response: %v", err)
+		}
 	}
 }
 
@@ -833,7 +837,7 @@ func (h *Handler) UpdateService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Update credentials if provided
-	if req.Credentials != nil && len(req.Credentials) > 0 {
+	if len(req.Credentials) > 0 {
 		// Get existing credentials
 		credentials, err := h.store.GetCredentialsByServiceID(id)
 		if err != nil {

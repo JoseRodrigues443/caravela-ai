@@ -476,7 +476,7 @@ func TestZapierIntegration_GetNotifications(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	notifications, err := z.GetNotifications(ctx, 10)
+	notifications, err := z.GetNotifications(ctx)
 	require.NoError(t, err)
 	assert.NotNil(t, notifications)
 }

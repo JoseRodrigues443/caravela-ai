@@ -61,7 +61,9 @@ func (r *Repository) GetAllIssues(limit, offset int) ([]integrations.GenericIssu
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &issue.Metadata)
+			if err := json.Unmarshal(metadataJSON, &issue.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal issue metadata: %w", err)
+			}
 		}
 
 		// Load author if present
@@ -115,7 +117,9 @@ func (r *Repository) GetIssueByID(id string) (*integrations.GenericIssue, error)
 
 	// Unmarshal metadata
 	if len(metadataJSON) > 0 {
-		json.Unmarshal(metadataJSON, &issue.Metadata)
+		if err := json.Unmarshal(metadataJSON, &issue.Metadata); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal issue metadata: %w", err)
+		}
 	}
 
 	// Load author if present
@@ -182,7 +186,9 @@ func (r *Repository) GetAllPullRequests(limit, offset int) ([]integrations.Gener
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &pr.Metadata)
+			if err := json.Unmarshal(metadataJSON, &pr.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal PR metadata: %w", err)
+			}
 		}
 
 		// Load author if present
@@ -240,7 +246,9 @@ func (r *Repository) GetPullRequestByID(id string) (*integrations.GenericPullReq
 
 	// Unmarshal metadata
 	if len(metadataJSON) > 0 {
-		json.Unmarshal(metadataJSON, &pr.Metadata)
+		if err := json.Unmarshal(metadataJSON, &pr.Metadata); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal PR metadata: %w", err)
+		}
 	}
 
 	// Load author if present
@@ -310,7 +318,9 @@ func (r *Repository) GetAllWorkItems(limit, offset int) ([]integrations.GenericW
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &item.Metadata)
+			if err := json.Unmarshal(metadataJSON, &item.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal work item metadata: %w", err)
+			}
 		}
 
 		// Load author if present
@@ -370,7 +380,9 @@ func (r *Repository) GetAllNotifications(limit, offset int, unreadOnly bool) ([]
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &notif.Metadata)
+			if err := json.Unmarshal(metadataJSON, &notif.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal notification metadata: %w", err)
+			}
 		}
 
 		notifications = append(notifications, notif)
@@ -419,7 +431,9 @@ func (r *Repository) GetRecentNotifications(limit int) ([]integrations.GenericNo
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &notif.Metadata)
+			if err := json.Unmarshal(metadataJSON, &notif.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal notification metadata: %w", err)
+			}
 		}
 
 		notifications = append(notifications, notif)
@@ -475,7 +489,9 @@ func (r *Repository) GetAllMessages(limit, offset int, channelID string) ([]inte
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &msg.Metadata)
+			if err := json.Unmarshal(metadataJSON, &msg.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal message metadata: %w", err)
+			}
 		}
 
 		// Load author if present
@@ -531,7 +547,9 @@ func (r *Repository) GetAllChannels(limit, offset int) ([]integrations.GenericCh
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &channel.Metadata)
+			if err := json.Unmarshal(metadataJSON, &channel.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal channel metadata: %w", err)
+			}
 		}
 
 		channels = append(channels, channel)
@@ -568,7 +586,9 @@ func (r *Repository) GetUserByID(id string) (*integrations.GenericUser, error) {
 
 	// Unmarshal metadata
 	if len(metadataJSON) > 0 {
-		json.Unmarshal(metadataJSON, &user.Metadata)
+		if err := json.Unmarshal(metadataJSON, &user.Metadata); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal user metadata: %w", err)
+		}
 	}
 
 	return &user, nil
@@ -621,7 +641,9 @@ func (r *Repository) GetCommentsByParent(parentType, parentID string) ([]integra
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {
-			json.Unmarshal(metadataJSON, &comment.Metadata)
+			if err := json.Unmarshal(metadataJSON, &comment.Metadata); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal comment metadata: %w", err)
+			}
 		}
 
 		// Load author if present
@@ -655,42 +677,58 @@ func (r *Repository) GetStats() (map[string]interface{}, error) {
 
 	// Count issues
 	var issueCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM issues").Scan(&issueCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM issues").Scan(&issueCount); err != nil {
+		return nil, fmt.Errorf("failed to count issues: %w", err)
+	}
 	stats["issues"] = issueCount
 
 	// Count pull requests
 	var prCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM pull_requests").Scan(&prCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM pull_requests").Scan(&prCount); err != nil {
+		return nil, fmt.Errorf("failed to count pull requests: %w", err)
+	}
 	stats["pull_requests"] = prCount
 
 	// Count work items
 	var workItemCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM work_items").Scan(&workItemCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM work_items").Scan(&workItemCount); err != nil {
+		return nil, fmt.Errorf("failed to count work items: %w", err)
+	}
 	stats["work_items"] = workItemCount
 
 	// Count notifications
 	var notificationCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM notifications").Scan(&notificationCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM notifications").Scan(&notificationCount); err != nil {
+		return nil, fmt.Errorf("failed to count notifications: %w", err)
+	}
 	stats["notifications"] = notificationCount
 
 	// Count unread notifications
 	var unreadCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE is_read = FALSE").Scan(&unreadCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE is_read = FALSE").Scan(&unreadCount); err != nil {
+		return nil, fmt.Errorf("failed to count unread notifications: %w", err)
+	}
 	stats["unread_notifications"] = unreadCount
 
 	// Count messages
 	var messageCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM messages").Scan(&messageCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM messages").Scan(&messageCount); err != nil {
+		return nil, fmt.Errorf("failed to count messages: %w", err)
+	}
 	stats["messages"] = messageCount
 
 	// Count channels
 	var channelCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM channels").Scan(&channelCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM channels").Scan(&channelCount); err != nil {
+		return nil, fmt.Errorf("failed to count channels: %w", err)
+	}
 	stats["channels"] = channelCount
 
 	// Count users
 	var userCount int
-	r.db.QueryRow("SELECT COUNT(*) FROM integration_users").Scan(&userCount)
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM integration_users").Scan(&userCount); err != nil {
+		return nil, fmt.Errorf("failed to count users: %w", err)
+	}
 	stats["users"] = userCount
 
 	return stats, nil

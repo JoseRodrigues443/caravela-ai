@@ -661,13 +661,3 @@ func randomPipelineStatus() string {
 	statuses := []string{"SUCCESS", "FAILURE", "PENDING", "RUNNING"}
 	return statuses[time.Now().UnixNano()%int64(len(statuses))]
 }
-
-func randomWorkItemType() string {
-	types := []string{"task", "story", "epic", "bug"}
-	return types[time.Now().UnixNano()%int64(len(types))]
-}
-
-func randomNotificationType() string {
-	types := []string{"mention", "comment", "review_request", "security_alert"}
-	return types[time.Now().UnixNano()%int64(len(types))]
-}
