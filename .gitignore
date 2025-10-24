@@ -41,3 +41,5 @@ build/
 bun.lockb
 pnpm-lock.yaml
 yarn.lock
+caravela-ai
+*.backup

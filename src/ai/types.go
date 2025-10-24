@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -36,6 +37,18 @@ type CompletionResponse struct {
 	Content string        `json:"content"`
 	Usage   TokenUsage    `json:"usage"`
 	Latency time.Duration `json:"latency"`
+}
+
+// MarshalJSON custom JSON marshaling for CompletionResponse
+func (c *CompletionResponse) MarshalJSON() ([]byte, error) {
+	type Alias CompletionResponse
+	return json.Marshal(&struct {
+		Latency int64 `json:"latency"` // Duration in milliseconds
+		*Alias
+	}{
+		Latency: int64(c.Latency / time.Millisecond),
+		Alias:   (*Alias)(c),
+	})
 }
 
 // TokenUsage tracks token consumption

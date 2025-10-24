@@ -125,7 +125,7 @@ func (h *AIHandler) SuggestActions(w http.ResponseWriter, r *http.Request) {
 // @Accept json
 // @Produce json
 // @Param request body ai.CompletionRequest true "Completion request"
-// @Success 200 {object} ai.CompletionResponse
+// @Success 200 {object} CompletionResponseSwagger
 // @Failure 400 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
 // @Router /api/v1/ai/complete [post]
@@ -316,7 +316,7 @@ func (h *AIHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 // @Accept json
 // @Produce json
 // @Param events body []ai.Event true "Events to analyze"
-// @Success 200 {object} BatchSuggestionsResponse
+// @Success 200 {object} BatchSuggestionsResponseSwagger
 // @Failure 400 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
 // @Router /api/v1/ai/suggest-actions/batch [post]

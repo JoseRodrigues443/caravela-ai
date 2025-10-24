@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri
+.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri
 
 # Default target
 all: deps build
@@ -73,9 +73,19 @@ setup: dev-tools
 # Install developer tools
 dev-tools:
 	# Install golangci-lint if not already installed
-	which golangci-lint || (go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest)
+	@if ! command -v golangci-lint >/dev/null 2>&1; then \
+		echo "Installing golangci-lint..."; \
+		go clean -modcache >/dev/null 2>&1 || true; \
+		go clean -cache >/dev/null 2>&1 || true; \
+		go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest || \
+		(echo "Failed to install golangci-lint via go install, trying alternative method..." && \
+		 curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.64.8); \
+	fi
 	# Install air for hot reloading if not already installed
-	which air || (go install github.com/air-verse/air@latest)
+	@if ! command -v air >/dev/null 2>&1; then \
+		echo "Installing air..."; \
+		go install github.com/air-verse/air@latest; \
+	fi
 
 # Start development environment (Backend + Frontend with hot reload)
 dev: dev-tools
@@ -90,6 +100,24 @@ dev: dev-tools
 	PATH="$(HOME)/go/bin:$(PATH)" air -c .air.toml & \
 	AIR_PID=$$!; \
 	sleep 3; \
+	cd src/ui && npm run dev & \
+	VITE_PID=$$!; \
+	wait
+
+
+# Quick dev target that skips all tool installations
+dev-quick:
+	@echo "🚀 Starting Caravela AI Development Environment (Quick Mode)..."
+	@echo ""
+	@echo "Backend: http://localhost:8765"
+	@echo "Frontend: http://localhost:1420"
+	@echo ""
+	@echo "Press Ctrl+C to stop both processes"
+	@echo ""
+	@trap 'kill 0' EXIT; \
+	go run main.go serve & \
+	GO_PID=$$!; \
+	sleep 2; \
 	cd src/ui && npm run dev & \
 	VITE_PID=$$!; \
 	wait
@@ -212,6 +240,7 @@ help:
 	@echo ""
 	@echo "Development:"
 	@echo "  dev             Start dev environment (Backend hot reload + Vite frontend)"
+	@echo "  dev-quick       Start dev environment (quick mode, no tool installations)"
 	@echo "  deps            Install dependencies"
 	@echo "  setup           Setup development environment (including Git hooks)"
 	@echo "  fmt             Format code"

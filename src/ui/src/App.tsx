@@ -185,8 +185,8 @@ function App() {
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-            <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          <svg viewBox={icons.AI.viewBox} fill="currentColor" className="w-4 h-4">
+            <path d={icons.AI.path} />
           </svg>
           <span>Home</span>
         </button>
@@ -229,11 +229,9 @@ function App() {
             
             <div className="glass border-caravela-teal/30 rounded-lg p-4">
               <div className="flex items-center space-x-3">
-                <img 
-                  src="/caravela-logo.png" 
-                  alt="Caravela AI" 
-                  className="w-10 h-10 rounded-lg"
-                />
+                <svg viewBox={icons.AI.viewBox} fill="currentColor" className="w-10 h-10 rounded-lg text-caravela-teal">
+                  <path d={icons.AI.path} />
+                </svg>
                 <div className="flex-1">
                   <div className="text-sm font-medium text-foreground">Welcome to Caravela AI</div>
                   <div className="text-xs text-muted-foreground">Your intelligent workflow automation assistant</div>

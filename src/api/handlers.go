@@ -356,6 +356,7 @@ func (h *Handler) GetRecentNotifications(w http.ResponseWriter, r *http.Request)
 // @Accept json
 // @Produce json
 // @Success 200 {object} AISuggestionsResponse
+// @Failure 403 {object} ErrorResponse
 // @Failure 500 {object} ErrorResponse
 // @Router /api/ai/suggestions [get]
 func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
@@ -966,27 +967,6 @@ func (h *Handler) DeleteService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// ServiceRegistrationRequest represents the request body for service registration
-type ServiceRegistrationRequest struct {
-	Type          string                 `json:"type"`
-	Name          string                 `json:"name"`
-	Description   string                 `json:"description"`
-	Endpoint      string                 `json:"endpoint"`
-	Active        bool                   `json:"active"`
-	Configuration map[string]interface{} `json:"configuration"`
-	Credentials   map[string]string      `json:"credentials"`
-}
-
-// ServiceUpdateRequest represents the request body for service updates
-type ServiceUpdateRequest struct {
-	Name          string                 `json:"name,omitempty"`
-	Description   string                 `json:"description,omitempty"`
-	Endpoint      string                 `json:"endpoint,omitempty"`
-	Active        *bool                  `json:"active,omitempty"`
-	Configuration map[string]interface{} `json:"configuration,omitempty"`
-	Credentials   map[string]string      `json:"credentials,omitempty"`
 }
 
 // GetAISettings handles GET /api/ai/settings

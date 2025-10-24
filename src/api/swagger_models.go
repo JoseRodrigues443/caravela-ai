@@ -105,3 +105,84 @@ type AISettingsUpdateRequest struct {
 	AllowAI   *bool    `json:"allow_ai,omitempty" example:"true"`
 	Blacklist []string `json:"blacklist,omitempty" example:"[\"github\", \"slack\"]"`
 }
+
+// AISuggestionsResponse represents the response for AI suggestions
+// @Description AI-generated suggestions for workflow optimization
+type AISuggestionsResponse struct {
+	Suggestion     string   `json:"suggestion" example:"Based on your recent activity, I suggest reviewing pending pull requests"`
+	Details        []string `json:"details" example:"[\"Review PR #123 (85% confidence)\", \"Update documentation (70% confidence)\"]"`
+	EventsAnalyzed int      `json:"events_analyzed" example:"5"`
+	Timestamp      string   `json:"timestamp" example:"2024-01-01T00:00:00Z"`
+}
+
+// IntegrationSchemasResponse represents the response for integration schemas
+// @Description Available integration configuration schemas
+type IntegrationSchemasResponse struct {
+	Schemas []integrations.IntegrationSchema `json:"schemas"`
+	Count   int                              `json:"count" example:"5"`
+}
+
+// ServicesResponse represents the response for integration services
+// @Description List of registered integration services
+type ServicesResponse struct {
+	Services []map[string]interface{} `json:"services"`
+	Count    int                      `json:"count" example:"3"`
+}
+
+// ServiceRegistrationRequest represents the request body for service registration
+// @Description Service registration data
+type ServiceRegistrationRequest struct {
+	Type          string                 `json:"type" example:"github"`
+	Name          string                 `json:"name" example:"My GitHub Integration"`
+	Description   string                 `json:"description" example:"GitHub integration for my organization"`
+	Endpoint      string                 `json:"endpoint" example:"https://api.github.com"`
+	Active        bool                   `json:"active" example:"true"`
+	Configuration map[string]interface{} `json:"configuration" example:"{\"organization\": \"myorg\"}"`
+	Credentials   map[string]string      `json:"credentials" example:"{\"token\": \"ghp_xxx\"}"`
+}
+
+// ServiceUpdateRequest represents the request body for service updates
+// @Description Service update data
+type ServiceUpdateRequest struct {
+	Name          string                 `json:"name,omitempty" example:"Updated GitHub Integration"`
+	Description   string                 `json:"description,omitempty" example:"Updated description"`
+	Endpoint      string                 `json:"endpoint,omitempty" example:"https://api.github.com"`
+	Active        *bool                  `json:"active,omitempty" example:"true"`
+	Configuration map[string]interface{} `json:"configuration,omitempty" example:"{\"organization\": \"myorg\"}"`
+	Credentials   map[string]string      `json:"credentials,omitempty" example:"{\"token\": \"ghp_xxx\"}"`
+}
+
+// CompletionResponseSwagger represents the Swagger response for AI completion
+// @Description AI completion response
+type CompletionResponseSwagger struct {
+	ID      string     `json:"id" example:"ollama-1234567890"`
+	Model   string     `json:"model" example:"llama3.2:3b"`
+	Content string     `json:"content" example:"Here's a suggested action for your pull request..."`
+	Usage   TokenUsage `json:"usage"`
+	Latency int64      `json:"latency" example:"1500"` // Duration in milliseconds
+}
+
+// TokenUsage represents token consumption
+// @Description Token usage information
+type TokenUsage struct {
+	PromptTokens     int `json:"prompt_tokens" example:"50"`
+	CompletionTokens int `json:"completion_tokens" example:"25"`
+	TotalTokens      int `json:"total_tokens" example:"75"`
+}
+
+// EventProcessingResultSwagger represents the Swagger response for event processing
+// @Description Result of processing an event with AI
+type EventProcessingResultSwagger struct {
+	Event       interface{} `json:"event"`                  // ai.Event
+	Suggestions interface{} `json:"suggestions"`            // []ai.ActionSuggestion
+	Latency     int64       `json:"latency" example:"1200"` // Duration in milliseconds
+	ProcessedAt string      `json:"processed_at" example:"2024-01-01T00:00:00Z"`
+}
+
+// BatchSuggestionsResponseSwagger represents the Swagger response for batch suggestions
+// @Description Batch processing results for multiple events
+type BatchSuggestionsResponseSwagger struct {
+	Results   []EventProcessingResultSwagger `json:"results"`
+	Count     int                            `json:"count" example:"3"`
+	Timestamp string                         `json:"timestamp" example:"2024-01-01T00:00:00Z"`
+}

@@ -1,5 +1,213 @@
-basePath: /
 definitions:
+  ai.ActionSuggestion:
+    properties:
+      action:
+        description: '"review", "approve", "reply", etc.'
+        type: string
+      confidence:
+        description: 0.0 - 1.0
+        type: number
+      draft_reply:
+        description: For reply actions
+        type: string
+      priority:
+        description: '"high", "medium", "low"'
+        type: string
+      reasoning:
+        description: Why this action
+        type: string
+    type: object
+  ai.CompletionRequest:
+    properties:
+      format:
+        description: '"json" for structured output'
+        type: string
+      max_tokens:
+        description: ~200 for action suggestions
+        type: integer
+      messages:
+        items:
+          $ref: '#/definitions/ai.Message'
+        type: array
+      model:
+        type: string
+      stream:
+        type: boolean
+      temperature:
+        description: 0.3 for consistent actions
+        type: number
+    type: object
+  ai.Config:
+    properties:
+      localModel:
+        description: '"llama3.2:3b"'
+        type: string
+      mode:
+        $ref: '#/definitions/ai.ProviderMode'
+      privacyMode:
+        type: boolean
+    type: object
+  ai.Event:
+    properties:
+      description:
+        type: string
+      metadata:
+        additionalProperties: true
+        type: object
+      received_at:
+        type: string
+      source:
+        description: '"github", "slack", "gmail"'
+        type: string
+      title:
+        type: string
+      type:
+        $ref: '#/definitions/ai.EventType'
+    type: object
+  ai.EventType:
+    enum:
+    - merge_request
+    - slack_message
+    - calendar
+    - email
+    type: string
+    x-enum-varnames:
+    - EventTypeMergeRequest
+    - EventTypeSlackMessage
+    - EventTypeCalendar
+    - EventTypeEmail
+  ai.Message:
+    properties:
+      content:
+        type: string
+      role:
+        description: system, user, assistant
+        type: string
+    type: object
+  ai.Model:
+    properties:
+      available:
+        type: boolean
+      id:
+        type: string
+      name:
+        type: string
+      provider:
+        type: string
+      size:
+        description: bytes
+        type: integer
+    type: object
+  ai.ProviderHealth:
+    properties:
+      cloud:
+        type: string
+      enterprise:
+        type: string
+      local:
+        type: string
+    type: object
+  ai.ProviderMode:
+    enum:
+    - auto
+    - cloud
+    - local
+    - enterprise
+    type: string
+    x-enum-comments:
+      ModeCloud: Mock → local for now
+    x-enum-descriptions:
+    - ""
+    - Mock → local for now
+    - ""
+    - ""
+    x-enum-varnames:
+    - ModeAuto
+    - ModeCloud
+    - ModeLocal
+    - ModeEnterprise
+  api.AISettingsResponse:
+    description: AI configuration settings
+    properties:
+      allow_ai:
+        example: true
+        type: boolean
+      blacklist:
+        example:
+        - '["github"'
+        - ' "slack"]'
+        items:
+          type: string
+        type: array
+      created_at:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+      id:
+        example: 1
+        type: integer
+      updated_at:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+    type: object
+  api.AISettingsUpdateRequest:
+    description: AI settings update data
+    properties:
+      allow_ai:
+        example: true
+        type: boolean
+      blacklist:
+        example:
+        - '["github"'
+        - ' "slack"]'
+        items:
+          type: string
+        type: array
+    type: object
+  api.AISuggestionsResponse:
+    description: AI-generated suggestions for workflow optimization
+    properties:
+      details:
+        example:
+        - '["Review PR #123 (85% confidence)"'
+        - ' "Update documentation (70% confidence)"]'
+        items:
+          type: string
+        type: array
+      events_analyzed:
+        example: 5
+        type: integer
+      suggestion:
+        example: Based on your recent activity, I suggest reviewing pending pull requests
+        type: string
+      timestamp:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+    type: object
+  api.ActionSuggestionsResponse:
+    properties:
+      event_id:
+        type: string
+      suggestions:
+        items:
+          $ref: '#/definitions/ai.ActionSuggestion'
+        type: array
+      timestamp:
+        type: string
+    type: object
+  api.BatchSuggestionsResponseSwagger:
+    description: Batch processing results for multiple events
+    properties:
+      count:
+        example: 3
+        type: integer
+      results:
+        items:
+          $ref: '#/definitions/api.EventProcessingResultSwagger'
+        type: array
+      timestamp:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+    type: object
   api.ChannelsResponse:
     description: Paginated list of channels from all integrated services
     properties:
@@ -14,6 +222,25 @@ definitions:
       offset:
         type: integer
     type: object
+  api.CompletionResponseSwagger:
+    description: AI completion response
+    properties:
+      content:
+        example: Here's a suggested action for your pull request...
+        type: string
+      id:
+        example: ollama-1234567890
+        type: string
+      latency:
+        description: Duration in milliseconds
+        example: 1500
+        type: integer
+      model:
+        example: llama3.2:3b
+        type: string
+      usage:
+        $ref: '#/definitions/api.TokenUsage'
+    type: object
   api.ErrorResponse:
     description: Error response from the API
     properties:
@@ -21,12 +248,38 @@ definitions:
         example: error message
         type: string
     type: object
+  api.EventProcessingResultSwagger:
+    description: Result of processing an event with AI
+    properties:
+      event:
+        description: ai.Event
+      latency:
+        description: Duration in milliseconds
+        example: 1200
+        type: integer
+      processed_at:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+      suggestions:
+        description: '[]ai.ActionSuggestion'
+    type: object
   api.HealthResponse:
     description: Health status of the API
     properties:
       status:
         example: healthy
         type: string
+    type: object
+  api.IntegrationSchemasResponse:
+    description: Available integration configuration schemas
+    properties:
+      count:
+        example: 5
+        type: integer
+      schemas:
+        items:
+          $ref: '#/definitions/integrations.IntegrationSchema'
+        type: array
     type: object
   api.IssuesResponse:
     description: Paginated list of issues from all integrated services
@@ -56,6 +309,15 @@ definitions:
       offset:
         type: integer
     type: object
+  api.ModelsResponse:
+    properties:
+      count:
+        type: integer
+      models:
+        items:
+          $ref: '#/definitions/ai.Model'
+        type: array
+    type: object
   api.NotificationsResponse:
     description: Paginated list of notifications from all integrated services
     properties:
@@ -70,6 +332,20 @@ definitions:
       offset:
         type: integer
     type: object
+  api.PullModelRequest:
+    properties:
+      model:
+        type: string
+    type: object
+  api.PullModelResponse:
+    properties:
+      model:
+        type: string
+      status:
+        type: string
+      timestamp:
+        type: string
+    type: object
   api.PullRequestsResponse:
     description: Paginated list of pull requests from all integrated services
     properties:
@@ -83,6 +359,56 @@ definitions:
         type: integer
       offset:
         type: integer
+    type: object
+  api.ServiceRegistrationRequest:
+    properties:
+      active:
+        type: boolean
+      configuration:
+        additionalProperties: true
+        type: object
+      credentials:
+        additionalProperties:
+          type: string
+        type: object
+      description:
+        type: string
+      endpoint:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
+  api.ServiceUpdateRequest:
+    properties:
+      active:
+        type: boolean
+      configuration:
+        additionalProperties: true
+        type: object
+      credentials:
+        additionalProperties:
+          type: string
+        type: object
+      description:
+        type: string
+      endpoint:
+        type: string
+      name:
+        type: string
+    type: object
+  api.ServicesResponse:
+    description: List of registered integration services
+    properties:
+      count:
+        example: 3
+        type: integer
+      services:
+        items:
+          additionalProperties: true
+          type: object
+        type: array
     type: object
   api.StatsResponse:
     description: Statistics about the system data
@@ -112,6 +438,19 @@ definitions:
         example: 0
         type: integer
     type: object
+  api.TokenUsage:
+    description: Token usage information
+    properties:
+      completion_tokens:
+        example: 25
+        type: integer
+      prompt_tokens:
+        example: 50
+        type: integer
+      total_tokens:
+        example: 75
+        type: integer
+    type: object
   api.WorkItemsResponse:
     description: Paginated list of work items from all integrated services
     properties:
@@ -125,6 +464,32 @@ definitions:
         type: integer
       offset:
         type: integer
+    type: object
+  database.Service:
+    properties:
+      active:
+        type: boolean
+      config:
+        description: JSON encoded configuration
+        items:
+          type: integer
+        type: array
+      created_at:
+        type: string
+      description:
+        type: string
+      endpoint:
+        type: string
+      id:
+        type: integer
+      name:
+        description: Instance name (e.g., "GitHub Production", "GitHub Staging")
+        type: string
+      type:
+        description: The integration type (e.g., "github", "gitlab", "slack")
+        type: string
+      updated_at:
+        type: string
     type: object
   integrations.Attachment:
     properties:
@@ -154,6 +519,24 @@ definitions:
         type: integer
       startLine:
         type: integer
+    type: object
+  integrations.FieldOption:
+    properties:
+      label:
+        type: string
+      value:
+        type: string
+    type: object
+  integrations.FieldValidation:
+    properties:
+      errorMessage:
+        type: string
+      maxLength:
+        type: integer
+      minLength:
+        type: integer
+      pattern:
+        type: string
     type: object
   integrations.GenericChannel:
     properties:
@@ -407,6 +790,68 @@ definitions:
       url:
         type: string
     type: object
+  integrations.IntegrationCredential:
+    properties:
+      description:
+        type: string
+      label:
+        type: string
+      name:
+        type: string
+      placeholder:
+        type: string
+      required:
+        type: boolean
+      type:
+        description: '"password", "token", "key", "secret"'
+        type: string
+      validation:
+        $ref: '#/definitions/integrations.FieldValidation'
+    type: object
+  integrations.IntegrationField:
+    properties:
+      default: {}
+      description:
+        type: string
+      label:
+        type: string
+      name:
+        type: string
+      options:
+        description: For select/multiselect fields
+        items:
+          $ref: '#/definitions/integrations.FieldOption'
+        type: array
+      placeholder:
+        type: string
+      required:
+        type: boolean
+      type:
+        description: '"text", "password", "url", "email", "number", "boolean", "select",
+          "multiselect"'
+        type: string
+      validation:
+        $ref: '#/definitions/integrations.FieldValidation'
+    type: object
+  integrations.IntegrationSchema:
+    properties:
+      credentials:
+        items:
+          $ref: '#/definitions/integrations.IntegrationCredential'
+        type: array
+      description:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/integrations.IntegrationField'
+        type: array
+      icon:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
   integrations.Reaction:
     properties:
       count:
@@ -420,20 +865,81 @@ definitions:
           type: string
         type: array
     type: object
-host: localhost:8765
 info:
-  contact:
-    name: API Support
-    url: https://github.com/yourusername/caravela-ai
-  description: |-
-    REST API for accessing data from integrated services (GitHub, Slack, Jira, etc.)
-    This API provides endpoints to query issues, pull requests, work items, notifications, messages, and channels.
-  license:
-    name: MIT
-    url: https://opensource.org/licenses/MIT
-  title: Caravela AI REST API
-  version: "1.0"
+  contact: {}
 paths:
+  /api/ai/settings:
+    get:
+      consumes:
+      - application/json
+      description: Get current AI configuration settings
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.AISettingsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get AI settings
+      tags:
+      - AI
+    put:
+      consumes:
+      - application/json
+      description: Update AI configuration settings
+      parameters:
+      - description: AI settings update data
+        in: body
+        name: settings
+        required: true
+        schema:
+          $ref: '#/definitions/api.AISettingsUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.AISettingsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update AI settings
+      tags:
+      - AI
+  /api/ai/suggestions:
+    get:
+      consumes:
+      - application/json
+      description: Get AI-generated suggestions for workflow optimization based on
+        recent activity
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.AISuggestionsResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get AI suggestions
+      tags:
+      - AI
   /api/channels:
     get:
       consumes:
@@ -479,6 +985,199 @@ paths:
       summary: Health check
       tags:
       - System
+  /api/integrations/schemas:
+    get:
+      consumes:
+      - application/json
+      description: Get the configuration schemas for all available integrations
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.IntegrationSchemasResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get available integration schemas
+      tags:
+      - Integrations
+  /api/integrations/schemas/{type}:
+    get:
+      consumes:
+      - application/json
+      description: Get the configuration schema for a specific integration type
+      parameters:
+      - description: Integration type
+        in: path
+        name: type
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/integrations.IntegrationSchema'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get integration schema by type
+      tags:
+      - Integrations
+  /api/integrations/services:
+    get:
+      consumes:
+      - application/json
+      description: Get all registered integration services
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ServicesResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all registered services
+      tags:
+      - Integrations
+    post:
+      consumes:
+      - application/json
+      description: Register a new integration service with configuration and credentials
+      parameters:
+      - description: Service registration data
+        in: body
+        name: service
+        required: true
+        schema:
+          $ref: '#/definitions/api.ServiceRegistrationRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/database.Service'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Register a new integration service
+      tags:
+      - Integrations
+  /api/integrations/services/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete an integration service and its associated credentials
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Service deleted successfully
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Delete an integration service
+      tags:
+      - Integrations
+    get:
+      consumes:
+      - application/json
+      description: Get a specific integration service by its ID
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/database.Service'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get service by ID
+      tags:
+      - Integrations
+    put:
+      consumes:
+      - application/json
+      description: Update an existing integration service with new configuration
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Service update data
+        in: body
+        name: service
+        required: true
+        schema:
+          $ref: '#/definitions/api.ServiceUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/database.Service'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update an integration service
+      tags:
+      - Integrations
   /api/issues:
     get:
       consumes:
@@ -602,6 +1301,31 @@ paths:
       summary: Get all notifications
       tags:
       - Notifications
+  /api/notifications/recent:
+    get:
+      consumes:
+      - application/json
+      description: Get notifications from the last 2 hours
+      parameters:
+      - default: 10
+        description: Number of items to return (max 50)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.NotificationsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get recent notifications
+      tags:
+      - Notifications
   /api/pull-requests:
     get:
       consumes:
@@ -676,6 +1400,210 @@ paths:
       summary: Get system statistics
       tags:
       - System
+  /api/v1/ai/complete:
+    post:
+      consumes:
+      - application/json
+      description: Send a completion request to the AI provider
+      parameters:
+      - description: Completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ai.CompletionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.CompletionResponseSwagger'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Complete an AI request
+      tags:
+      - AI
+  /api/v1/ai/health:
+    get:
+      consumes:
+      - application/json
+      description: Check the health status of all AI providers
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ai.ProviderHealth'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Check AI providers health
+      tags:
+      - AI
+  /api/v1/ai/models:
+    get:
+      consumes:
+      - application/json
+      description: Get list of available AI models from all providers
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ModelsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get available AI models
+      tags:
+      - AI
+  /api/v1/ai/models/pull:
+    post:
+      consumes:
+      - application/json
+      description: Download a model from Ollama
+      parameters:
+      - description: Model pull request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.PullModelRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.PullModelResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Pull/download an AI model
+      tags:
+      - AI
+  /api/v1/ai/settings:
+    get:
+      consumes:
+      - application/json
+      description: Get current AI configuration settings
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ai.Config'
+      summary: Get AI settings
+      tags:
+      - AI
+    put:
+      consumes:
+      - application/json
+      description: Update AI configuration settings
+      parameters:
+      - description: AI settings
+        in: body
+        name: settings
+        required: true
+        schema:
+          $ref: '#/definitions/ai.Config'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ai.Config'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update AI settings
+      tags:
+      - AI
+  /api/v1/ai/suggest-actions:
+    post:
+      consumes:
+      - application/json
+      description: Analyze an event and return AI-generated action suggestions
+      parameters:
+      - description: Event to analyze
+        in: body
+        name: event
+        required: true
+        schema:
+          $ref: '#/definitions/ai.Event'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ActionSuggestionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get AI action suggestions for an event
+      tags:
+      - AI
+  /api/v1/ai/suggest-actions/batch:
+    post:
+      consumes:
+      - application/json
+      description: Analyze multiple events and return AI-generated action suggestions
+      parameters:
+      - description: Events to analyze
+        in: body
+        name: events
+        required: true
+        schema:
+          items:
+            $ref: '#/definitions/ai.Event'
+          type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.BatchSuggestionsResponseSwagger'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get AI action suggestions for multiple events
+      tags:
+      - AI
   /api/work-items:
     get:
       consumes:
@@ -706,7 +1634,4 @@ paths:
       summary: Get all work items
       tags:
       - Work Items
-schemes:
-- http
-- https
 swagger: "2.0"
