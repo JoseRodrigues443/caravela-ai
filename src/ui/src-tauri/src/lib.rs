@@ -1,7 +1,7 @@
 use tauri::{
   menu::{Menu, MenuItem},
   tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-  Manager, State, Window, Emitter,
+  Manager, State, Window, Emitter, PhysicalPosition,
 };
 use tauri_plugin_store::Store;
 use tauri_plugin_notification::NotificationExt;
@@ -432,6 +432,39 @@ pub fn run() {
               if window.is_visible().unwrap_or(false) {
                 let _ = window.hide();
               } else {
+                // Position window near tray icon
+                if let Ok(tray_icon) = tray.get_by_id("main") {
+                  if let Ok(Some(rect)) = tray_icon.rect() {
+                    // Get window size
+                    if let Ok(size) = window.outer_size() {
+                      // Calculate position based on OS
+                      #[cfg(target_os = "macos")]
+                      {
+                        // macOS: tray is at top, position window below it
+                        let x = rect.position.x as i32 - (size.width as i32 / 2) + (rect.size.width as i32 / 2);
+                        let y = rect.position.y as i32 + rect.size.height as i32 + 5; // 5px gap
+                        let _ = window.set_position(PhysicalPosition::new(x, y));
+                      }
+                      
+                      #[cfg(target_os = "windows")]
+                      {
+                        // Windows: tray is usually at bottom-right
+                        let x = rect.position.x as i32 - size.width as i32 + rect.size.width as i32;
+                        let y = rect.position.y as i32 - size.height as i32 - 5; // 5px gap above
+                        let _ = window.set_position(PhysicalPosition::new(x, y));
+                      }
+                      
+                      #[cfg(target_os = "linux")]
+                      {
+                        // Linux: tray position varies, default to top-right
+                        let x = rect.position.x as i32 - (size.width as i32 / 2) + (rect.size.width as i32 / 2);
+                        let y = rect.position.y as i32 + rect.size.height as i32 + 5;
+                        let _ = window.set_position(PhysicalPosition::new(x, y));
+                      }
+                    }
+                  }
+                }
+                
                 let _ = window.show();
                 let _ = window.set_focus();
               }

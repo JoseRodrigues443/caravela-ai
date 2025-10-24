@@ -65,7 +65,7 @@ function App() {
             timestamp: new Date().toISOString() 
           });
         } else {
-          setAiSuggestion({ suggestion: "we sugest you work more", timestamp: new Date().toISOString() });
+          setAiSuggestion({ suggestion: "Lets make the world greater together", timestamp: new Date().toISOString() });
         }
       } finally {
         setLoading(false);
@@ -243,7 +243,7 @@ function App() {
                         ? 'text-orange-500' 
                         : 'text-caravela-teal'
                     }`}>
-                      {aiSuggestion?.suggestion || "we sugest you work more"}
+                      {aiSuggestion?.suggestion || "Lets make the world greater together"}
                     </div>
                   )}
                 </div>

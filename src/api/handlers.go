@@ -434,8 +434,10 @@ func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
 	// Generate a summary suggestion from the results
 	var suggestions []string
 	for _, result := range results {
-		for _, suggestion := range result.Suggestions {
-			suggestions = append(suggestions, fmt.Sprintf("%s (%.0f%% confidence)", suggestion.Action, suggestion.Confidence*100))
+		if result != nil {
+			for _, suggestion := range result.Suggestions {
+				suggestions = append(suggestions, fmt.Sprintf("%s (%.0f%% confidence)", suggestion.Action, suggestion.Confidence*100))
+			}
 		}
 	}
 

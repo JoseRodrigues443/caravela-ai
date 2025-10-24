@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri
+.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri ollama-install ollama-start ollama-stop ollama-health fetch fetch-dry
 
 # Default target
 all: deps build
@@ -71,7 +71,7 @@ setup: dev-tools
 	@./scripts/setup-hooks.sh
 
 # Install developer tools
-dev-tools:
+dev-tools: ollama-install
 	# Install golangci-lint if not already installed
 	@if ! command -v golangci-lint >/dev/null 2>&1; then \
 		echo "Installing golangci-lint..."; \
@@ -87,14 +87,94 @@ dev-tools:
 		go install github.com/air-verse/air@latest; \
 	fi
 
+# Install Ollama if not already installed
+ollama-install:
+	@if ! command -v ollama >/dev/null 2>&1; then \
+		echo "Installing Ollama..."; \
+		OS=$$(uname -s); \
+		case $$OS in \
+			Darwin) \
+				echo "Installing Ollama on macOS..."; \
+				if command -v brew >/dev/null 2>&1; then \
+					brew install ollama; \
+				else \
+					echo "❌ Homebrew not found. Please install Homebrew first:"; \
+					echo "   /bin/bash -c \"\$$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""; \
+					echo "   Then run: make ollama-install"; \
+					exit 1; \
+				fi; \
+				;; \
+			Linux) \
+				echo "Installing Ollama on Linux..."; \
+				curl -fsSL https://ollama.com/install.sh | sh; \
+				;; \
+			*) \
+				echo "❌ Unsupported operating system: $$OS"; \
+				echo "Please install Ollama manually from: https://ollama.com/download"; \
+				exit 1; \
+				;; \
+		esac; \
+	else \
+		echo "✅ Ollama is already installed"; \
+	fi
+
+# Start Ollama server
+ollama-start:
+	@echo "🤖 Starting Ollama server..."
+	@if ! pgrep -f "ollama serve" >/dev/null 2>&1; then \
+		if command -v ollama >/dev/null 2>&1; then \
+			ollama serve & \
+			OLLAMA_PID=$$!; \
+			echo "Ollama server started with PID $$OLLAMA_PID"; \
+			sleep 3; \
+			echo "✅ Ollama server is running on http://localhost:11434"; \
+		else \
+			echo "❌ Ollama is not installed. Run 'make ollama-install' first."; \
+			exit 1; \
+		fi; \
+	else \
+		echo "✅ Ollama server is already running"; \
+	fi
+
+# Stop Ollama server
+ollama-stop:
+	@echo "🛑 Stopping Ollama server..."
+	@pkill -f "ollama serve" || true
+	@echo "✅ Ollama server stopped"
+
+# Check Ollama health and ensure default model is available
+ollama-health:
+	@echo "🔍 Checking Ollama health..."
+	@if command -v ollama >/dev/null 2>&1; then \
+		if curl -s http://localhost:11434/api/tags >/dev/null 2>&1; then \
+			echo "✅ Ollama server is healthy"; \
+			echo "📋 Available models:"; \
+			ollama list || echo "No models installed"; \
+			echo ""; \
+			echo "💡 To install the default model, run: ollama pull llama3.2:3b"; \
+		else \
+			echo "❌ Ollama server is not responding"; \
+			echo "💡 Start it with: make ollama-start"; \
+		fi; \
+	else \
+		echo "❌ Ollama is not installed"; \
+		echo "💡 Install it with: make ollama-install"; \
+		echo ""; \
+		echo "Supported platforms:"; \
+		echo "  • macOS: Uses Homebrew (brew install ollama)"; \
+		echo "  • Linux: Uses official install script"; \
+		echo "  • Other: Manual installation from https://ollama.com/download"; \
+	fi
+
 # Start development environment (Backend + Frontend with hot reload)
-dev: dev-tools
+dev: dev-tools ollama-start fetch-dry
 	@echo "🚀 Starting Caravela AI Development Environment..."
 	@echo ""
 	@echo "Backend (hot reload): http://localhost:8765"
 	@echo "Frontend: Tauri Dev Mode"
+	@echo "AI Server (Ollama): http://localhost:11434"
 	@echo ""
-	@echo "Press Ctrl+C to stop both processes"
+	@echo "Press Ctrl+C to stop all processes"
 	@echo ""
 	@trap 'kill 0' EXIT; \
 	PATH="$(HOME)/go/bin:$(PATH)" air -c .air.toml & \
@@ -106,13 +186,14 @@ dev: dev-tools
 
 
 # Quick dev target that skips all tool installations
-dev-quick:
+dev-quick: ollama-start fetch-dry
 	@echo "🚀 Starting Caravela AI Development Environment (Quick Mode)..."
 	@echo ""
 	@echo "Backend: http://localhost:8765"
 	@echo "Frontend: http://localhost:1420"
+	@echo "AI Server (Ollama): http://localhost:11434"
 	@echo ""
-	@echo "Press Ctrl+C to stop both processes"
+	@echo "Press Ctrl+C to stop all processes"
 	@echo ""
 	@trap 'kill 0' EXIT; \
 	go run main.go serve & \
@@ -133,13 +214,14 @@ tauri-dev:
 	@cd src/ui && npm run tauri dev
 
 # Run both server and Tauri in parallel
-start: build
-	@echo "🚀 Starting Caravela AI (API + Tauri)..."
+start: build ollama-start
+	@echo "🚀 Starting Caravela AI (API + Tauri + Ollama)..."
 	@echo ""
 	@echo "API Server: http://localhost:8765"
+	@echo "AI Server (Ollama): http://localhost:11434"
 	@echo "Tauri App: Starting..."
 	@echo ""
-	@echo "Press Ctrl+C to stop both processes"
+	@echo "Press Ctrl+C to stop all processes"
 	@echo ""
 	@trap 'kill 0' EXIT; \
 	$(BIN_DIR)/$(BINARY) serve & \
@@ -150,7 +232,7 @@ start: build
 	wait
 
 # Stop all running processes
-stop:
+stop: ollama-stop
 	@echo "🛑 Stopping all Caravela AI processes..."
 	@pkill -f "$(BINARY) serve" || true
 	@pkill -f "tauri dev" || true
@@ -160,6 +242,32 @@ stop:
 db-migrate:
 	@echo "⚠️  Database migrations not yet implemented"
 	@echo "The database schema is automatically initialized on first run"
+
+# Fetch fresh data from all active services
+fetch:
+	@echo "🔄 Fetching fresh data from all active services..."
+	@echo "This will collect data from all registered and active integrations"
+	@echo ""
+	@if [ ! -f ./bin/caravela-ai ]; then \
+		echo "❌ Binary not found. Building first..."; \
+		make build-go; \
+	fi
+	@./bin/caravela-ai run --timeout 600
+	@echo ""
+	@echo "✅ Data fetch completed! Fresh data is now available in the database."
+
+# Fetch fresh data with dry-run (fake data for testing)
+fetch-dry:
+	@echo "🔄 Fetching fresh fake data for testing..."
+	@echo "This will generate fake data for all registered integrations"
+	@echo ""
+	@if [ ! -f ./bin/caravela-ai ]; then \
+		echo "❌ Binary not found. Building first..."; \
+		make build-go; \
+	fi
+	@./bin/caravela-ai run --dry-run --timeout 300
+	@echo ""
+	@echo "✅ Fake data fetch completed! Test data is now available in the database."
 
 # Generate Swagger documentation
 swagger:
@@ -226,10 +334,10 @@ help:
 	@echo "  make <target>"
 	@echo ""
 	@echo "Main Targets:"
-	@echo "  start           🚀 Run both API server and Tauri app (recommended)"
+	@echo "  start           🚀 Run API server, Tauri app, and Ollama (recommended)"
 	@echo "  serve           Run only the API server"
 	@echo "  tauri-dev       Run only the Tauri frontend"
-	@echo "  stop            Stop all running processes"
+	@echo "  stop            Stop all running processes (including Ollama)"
 	@echo ""
 	@echo "Build Targets:"
 	@echo "  all             Build the application (default)"
@@ -239,8 +347,8 @@ help:
 	@echo "  clean           Clean build artifacts"
 	@echo ""
 	@echo "Development:"
-	@echo "  dev             Start dev environment (Backend hot reload + Vite frontend)"
-	@echo "  dev-quick       Start dev environment (quick mode, no tool installations)"
+	@echo "  dev             Start dev environment (Backend hot reload + Vite frontend + Ollama)"
+	@echo "  dev-quick       Start dev environment (quick mode, no tool installations + Ollama)"
 	@echo "  deps            Install dependencies"
 	@echo "  setup           Setup development environment (including Git hooks)"
 	@echo "  fmt             Format code"
@@ -256,6 +364,14 @@ help:
 	@echo "  db-migrate      Run database migrations"
 	@echo "  db-view         Open database viewer in browser"
 	@echo "  db-query        Quick view of database contents"
+	@echo "  fetch           Fetch fresh data from all active services"
+	@echo "  fetch-dry       Fetch fresh fake data for testing"
+	@echo ""
+	@echo "AI (Ollama):"
+	@echo "  ollama-install  Install Ollama if not already installed"
+	@echo "  ollama-start    Start Ollama server"
+	@echo "  ollama-stop     Stop Ollama server"
+	@echo "  ollama-health   Check Ollama health and list available models"
 	@echo ""
 	@echo "Other:"
 	@echo "  docs            Generate documentation"

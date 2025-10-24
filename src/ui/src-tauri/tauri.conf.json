@@ -18,18 +18,20 @@
         "height": 650,
         "resizable": true,
         "alwaysOnTop": true,
-        "decorations": true,
+        "decorations": false,
         "skipTaskbar": true,
         "visible": false,
         "fullscreen": false,
         "maximized": false,
-        "center": true,
+        "center": false,
         "minWidth": 380,
         "minHeight": 500,
         "maxWidth": 700,
         "maxHeight": 900,
         "shadow": true,
-        "transparent": false
+        "transparent": false,
+        "hiddenTitle": true,
+        "titleBarStyle": "Overlay"
       }
     ],
     "security": {

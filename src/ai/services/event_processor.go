@@ -92,6 +92,7 @@ func (ep *EventProcessor) BatchProcessEvents(ctx context.Context, events []*ai.E
 
 	// Process events in parallel (limit concurrency to avoid overwhelming the AI provider)
 	semaphore := make(chan struct{}, 5) // Max 5 concurrent requests
+	done := make(chan struct{}, len(events))
 
 	for i, event := range events {
 		go func(index int, evt *ai.Event) {
@@ -101,13 +102,13 @@ func (ep *EventProcessor) BatchProcessEvents(ctx context.Context, events []*ai.E
 			result, err := ep.ProcessEvent(ctx, evt)
 			results[index] = result
 			errors[index] = err
+			done <- struct{}{} // Signal completion
 		}(i, event)
 	}
 
 	// Wait for all goroutines to complete
 	for i := 0; i < len(events); i++ {
-		semaphore <- struct{}{} // Wait for all to complete
-		<-semaphore
+		<-done
 	}
 
 	// Check for errors
