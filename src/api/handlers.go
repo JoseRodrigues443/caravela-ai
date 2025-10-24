@@ -1,25 +1,33 @@
 package api
 
 import (
+	"caravela-ai/src/ai"
 	"caravela-ai/src/core/database"
 	"caravela-ai/src/integrations"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // Handler holds dependencies for API handlers
 type Handler struct {
-	repo  *database.Repository
-	store database.DataStore
+	repo      *database.Repository
+	store     database.DataStore
+	aiHandler *AIHandler
 }
 
 // NewHandler creates a new API handler
 func NewHandler(repo *database.Repository, store database.DataStore) *Handler {
-	return &Handler{repo: repo, store: store}
+	return &Handler{
+		repo:      repo,
+		store:     store,
+		aiHandler: NewAIHandler(store),
+	}
 }
 
 // Response helpers
@@ -343,7 +351,7 @@ func (h *Handler) GetRecentNotifications(w http.ResponseWriter, r *http.Request)
 
 // GetAISuggestions handles GET /api/ai/suggestions
 // @Summary Get AI suggestions
-// @Description Get AI-generated suggestions for workflow optimization
+// @Description Get AI-generated suggestions for workflow optimization based on recent activity
 // @Tags AI
 // @Accept json
 // @Produce json
@@ -351,11 +359,98 @@ func (h *Handler) GetRecentNotifications(w http.ResponseWriter, r *http.Request)
 // @Failure 500 {object} ErrorResponse
 // @Router /api/ai/suggestions [get]
 func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
-	// For now, return a placeholder response
-	// Future: Implement actual AI logic to analyze user data and provide personalized suggestions
+	// Check if AI is enabled
+	settings, err := h.store.GetAISettings()
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to check AI settings: %v", err))
+		return
+	}
+
+	if !settings.AllowAI {
+		respondError(w, http.StatusForbidden, "AI features are disabled. Please enable AI in settings to use this feature.")
+		return
+	}
+
+	// Get recent notifications to analyze
+	notifications, err := h.repo.GetRecentNotifications(10)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to get recent notifications")
+		return
+	}
+
+	// Convert notifications to events for AI processing
+	var events []ai.Event
+	for _, notif := range notifications {
+		createdAt, _ := time.Parse(time.RFC3339, notif.CreatedAt)
+		event := ai.Event{
+			Type:        ai.EventType(notif.Type),
+			Source:      notif.Source,
+			Title:       notif.Title,
+			Description: notif.Content,
+			ReceivedAt:  createdAt,
+			Metadata: map[string]interface{}{
+				"notification_id": notif.ID,
+				"is_read":         notif.IsRead,
+			},
+		}
+		events = append(events, event)
+	}
+
+	// If no events, return a default suggestion
+	if len(events) == 0 {
+		respondJSON(w, http.StatusOK, map[string]interface{}{
+			"suggestion": "No recent activity to analyze. Connect your integrations to get AI-powered suggestions!",
+			"timestamp":  time.Now().Format(time.RFC3339),
+		})
+		return
+	}
+
+	// Process events with AI
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	// Convert to pointers for batch processing
+	eventPointers := make([]*ai.Event, len(events))
+	for i := range events {
+		eventPointers[i] = &events[i]
+	}
+
+	results, err := h.aiHandler.eventProcessor.BatchProcessEvents(ctx, eventPointers)
+	if err != nil {
+		// Fallback to simple suggestion if AI processing fails
+		respondJSON(w, http.StatusOK, map[string]interface{}{
+			"suggestion": "AI processing temporarily unavailable. Check your Ollama connection.",
+			"timestamp":  time.Now().Format(time.RFC3339),
+			"error":      err.Error(),
+		})
+		return
+	}
+
+	// Generate a summary suggestion from the results
+	var suggestions []string
+	for _, result := range results {
+		for _, suggestion := range result.Suggestions {
+			suggestions = append(suggestions, fmt.Sprintf("%s (%.0f%% confidence)", suggestion.Action, suggestion.Confidence*100))
+		}
+	}
+
+	// Create a comprehensive suggestion
+	var mainSuggestion string
+	if len(suggestions) > 0 {
+		maxSuggestions := 3
+		if len(suggestions) < maxSuggestions {
+			maxSuggestions = len(suggestions)
+		}
+		mainSuggestion = fmt.Sprintf("Based on your recent activity, I suggest: %s", strings.Join(suggestions[:maxSuggestions], ", "))
+	} else {
+		mainSuggestion = "Your workflow looks good! Consider reviewing pending items for optimal productivity."
+	}
+
 	respondJSON(w, http.StatusOK, map[string]interface{}{
-		"suggestion": "we sugest you work more",
-		"timestamp":  time.Now().Format(time.RFC3339),
+		"suggestion":      mainSuggestion,
+		"details":         suggestions,
+		"events_analyzed": len(events),
+		"timestamp":       time.Now().Format(time.RFC3339),
 	})
 }
 

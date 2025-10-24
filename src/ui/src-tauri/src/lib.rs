@@ -1,10 +1,12 @@
 use tauri::{
   menu::{Menu, MenuItem},
   tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-  Manager, State,
+  Manager, State, Window, Emitter,
 };
 use tauri_plugin_store::Store;
 use tauri_plugin_notification::NotificationExt;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 // use tauri_plugin_autostart::AutostartExt;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -13,6 +15,90 @@ struct AppSettings {
   always_on_top: bool,
   auto_start: bool,
   notifications: bool,
+}
+
+// AI-related data structures
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Event {
+  #[serde(rename = "type")]
+  pub event_type: String,
+  pub source: String,
+  pub title: String,
+  pub description: String,
+  pub metadata: HashMap<String, serde_json::Value>,
+  #[serde(rename = "received_at")]
+  pub received_at: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ActionSuggestion {
+  pub action: String,
+  pub confidence: f64,
+  pub reasoning: String,
+  pub priority: String,
+  #[serde(rename = "draft_reply")]
+  pub draft_reply: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Model {
+  pub id: String,
+  pub name: String,
+  pub size: i64,
+  pub available: bool,
+  pub provider: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct AIConfig {
+  pub mode: String,
+  #[serde(rename = "privacyMode")]
+  pub privacy_mode: bool,
+  #[serde(rename = "localModel")]
+  pub local_model: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ProviderHealth {
+  pub local: String,
+  pub cloud: String,
+  pub enterprise: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CompletionRequest {
+  pub model: String,
+  pub messages: Vec<Message>,
+  pub temperature: Option<f64>,
+  #[serde(rename = "max_tokens")]
+  pub max_tokens: Option<i32>,
+  pub stream: Option<bool>,
+  pub format: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Message {
+  pub role: String,
+  pub content: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CompletionResponse {
+  pub id: String,
+  pub model: String,
+  pub content: String,
+  pub usage: TokenUsage,
+  pub latency: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct TokenUsage {
+  #[serde(rename = "prompt_tokens")]
+  pub prompt_tokens: i32,
+  #[serde(rename = "completion_tokens")]
+  pub completion_tokens: i32,
+  #[serde(rename = "total_tokens")]
+  pub total_tokens: i32,
 }
 
 #[tauri::command]
@@ -110,6 +196,180 @@ async fn send_notification(
   Ok(())
 }
 
+// AI Commands
+
+#[tauri::command]
+async fn ai_suggest_actions(event: Event) -> Result<Vec<ActionSuggestion>, String> {
+  let client = reqwest::Client::new();
+  
+  let response = client
+    .post("http://localhost:8765/api/v1/ai/suggest-actions")
+    .json(&event)
+    .send()
+    .await
+    .map_err(|e| format!("Failed to send request: {}", e))?;
+  
+  if !response.status().is_success() {
+    let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+    return Err(format!("API error: {}", error_text));
+  }
+  
+  let result: serde_json::Value = response
+    .json()
+    .await
+    .map_err(|e| format!("Failed to parse response: {}", e))?;
+  
+  let suggestions: Vec<ActionSuggestion> = serde_json::from_value(
+    result["suggestions"].clone()
+  ).map_err(|e| format!("Failed to parse suggestions: {}", e))?;
+  
+  Ok(suggestions)
+}
+
+#[tauri::command]
+async fn ai_get_models() -> Result<Vec<Model>, String> {
+  let client = reqwest::Client::new();
+  
+  let response = client
+    .get("http://localhost:8765/api/v1/ai/models")
+    .send()
+    .await
+    .map_err(|e| format!("Failed to send request: {}", e))?;
+  
+  if !response.status().is_success() {
+    let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+    return Err(format!("API error: {}", error_text));
+  }
+  
+  let result: serde_json::Value = response
+    .json()
+    .await
+    .map_err(|e| format!("Failed to parse response: {}", e))?;
+  
+  let models: Vec<Model> = serde_json::from_value(
+    result["models"].clone()
+  ).map_err(|e| format!("Failed to parse models: {}", e))?;
+  
+  Ok(models)
+}
+
+#[tauri::command]
+async fn ai_pull_model(
+  window: Window,
+  model: String,
+) -> Result<(), String> {
+  let client = reqwest::Client::new();
+  
+  let response = client
+    .post("http://localhost:8765/api/v1/ai/models/pull")
+    .json(&serde_json::json!({ "model": model }))
+    .send()
+    .await
+    .map_err(|e| format!("Failed to send request: {}", e))?;
+  
+  if !response.status().is_success() {
+    let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+    return Err(format!("API error: {}", error_text));
+  }
+  
+  // Emit progress event to window
+  let _ = window.emit("ai-model-pull-progress", serde_json::json!({
+    "model": model,
+    "status": "completed"
+  }));
+  
+  Ok(())
+}
+
+#[tauri::command]
+async fn ai_health_check() -> Result<ProviderHealth, String> {
+  let client = reqwest::Client::new();
+  
+  let response = client
+    .get("http://localhost:8765/api/v1/ai/health")
+    .send()
+    .await
+    .map_err(|e| format!("Failed to send request: {}", e))?;
+  
+  if !response.status().is_success() {
+    let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+    return Err(format!("API error: {}", error_text));
+  }
+  
+  let health: ProviderHealth = response
+    .json()
+    .await
+    .map_err(|e| format!("Failed to parse response: {}", e))?;
+  
+  Ok(health)
+}
+
+#[tauri::command]
+async fn ai_update_settings(config: AIConfig) -> Result<(), String> {
+  let client = reqwest::Client::new();
+  
+  let response = client
+    .put("http://localhost:8765/api/v1/ai/settings")
+    .json(&config)
+    .send()
+    .await
+    .map_err(|e| format!("Failed to send request: {}", e))?;
+  
+  if !response.status().is_success() {
+    let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+    return Err(format!("API error: {}", error_text));
+  }
+  
+  Ok(())
+}
+
+#[tauri::command]
+async fn ai_get_settings() -> Result<AIConfig, String> {
+  let client = reqwest::Client::new();
+  
+  let response = client
+    .get("http://localhost:8765/api/v1/ai/settings")
+    .send()
+    .await
+    .map_err(|e| format!("Failed to send request: {}", e))?;
+  
+  if !response.status().is_success() {
+    let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+    return Err(format!("API error: {}", error_text));
+  }
+  
+  let config: AIConfig = response
+    .json()
+    .await
+    .map_err(|e| format!("Failed to parse response: {}", e))?;
+  
+  Ok(config)
+}
+
+#[tauri::command]
+async fn ai_complete(request: CompletionRequest) -> Result<CompletionResponse, String> {
+  let client = reqwest::Client::new();
+  
+  let response = client
+    .post("http://localhost:8765/api/v1/ai/complete")
+    .json(&request)
+    .send()
+    .await
+    .map_err(|e| format!("Failed to send request: {}", e))?;
+  
+  if !response.status().is_success() {
+    let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+    return Err(format!("API error: {}", error_text));
+  }
+  
+  let completion: CompletionResponse = response
+    .json()
+    .await
+    .map_err(|e| format!("Failed to parse response: {}", e))?;
+  
+  Ok(completion)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -121,7 +381,14 @@ pub fn run() {
       update_settings,
       toggle_always_on_top,
       toggle_auto_start,
-      send_notification
+      send_notification,
+      ai_suggest_actions,
+      ai_get_models,
+      ai_pull_model,
+      ai_health_check,
+      ai_update_settings,
+      ai_get_settings,
+      ai_complete
     ])
     .setup(|app| {
       if cfg!(debug_assertions) {

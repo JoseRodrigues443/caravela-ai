@@ -70,6 +70,16 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("GET /api/ai/settings", s.handler.GetAISettings)
 	s.mux.HandleFunc("PUT /api/ai/settings", s.handler.UpdateAISettings)
 
+	// New AI v1 endpoints
+	s.mux.HandleFunc("POST /api/v1/ai/suggest-actions", s.handler.aiHandler.SuggestActions)
+	s.mux.HandleFunc("POST /api/v1/ai/suggest-actions/batch", s.handler.aiHandler.BatchSuggestActions)
+	s.mux.HandleFunc("POST /api/v1/ai/complete", s.handler.aiHandler.Complete)
+	s.mux.HandleFunc("GET /api/v1/ai/models", s.handler.aiHandler.GetModels)
+	s.mux.HandleFunc("GET /api/v1/ai/health", s.handler.aiHandler.HealthCheck)
+	s.mux.HandleFunc("POST /api/v1/ai/models/pull", s.handler.aiHandler.PullModel)
+	s.mux.HandleFunc("PUT /api/v1/ai/settings", s.handler.aiHandler.UpdateSettings)
+	s.mux.HandleFunc("GET /api/v1/ai/settings", s.handler.aiHandler.GetSettings)
+
 	// Integration management endpoints
 	s.mux.HandleFunc("GET /api/integrations/schemas", s.handler.GetIntegrationSchemas)
 	s.mux.HandleFunc("GET /api/integrations/schemas/{type}", s.handler.GetIntegrationSchema)

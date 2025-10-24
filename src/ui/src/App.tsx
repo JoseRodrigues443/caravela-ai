@@ -56,7 +56,17 @@ function App() {
         console.error('Failed to fetch data:', error);
         // Set fallback data
         setRecentNotifications([]);
-        setAiSuggestion({ suggestion: "we sugest you work more", timestamp: new Date().toISOString() });
+        
+        // Check if the error is due to AI being disabled
+        const errorMessage = error instanceof Error ? error.message : 'Failed to fetch data';
+        if (errorMessage.includes('AI features are disabled')) {
+          setAiSuggestion({ 
+            suggestion: "AI features are disabled. Enable AI in settings to get suggestions.", 
+            timestamp: new Date().toISOString() 
+          });
+        } else {
+          setAiSuggestion({ suggestion: "we sugest you work more", timestamp: new Date().toISOString() });
+        }
       } finally {
         setLoading(false);
       }
@@ -230,7 +240,11 @@ function App() {
                   {loading ? (
                     <div className="text-xs text-muted-foreground mt-1">Loading suggestion...</div>
                   ) : (
-                    <div className="text-xs text-caravela-teal mt-1 font-medium">
+                    <div className={`text-xs mt-1 font-medium ${
+                      aiSuggestion?.suggestion?.includes('AI features are disabled') 
+                        ? 'text-orange-500' 
+                        : 'text-caravela-teal'
+                    }`}>
                       {aiSuggestion?.suggestion || "we sugest you work more"}
                     </div>
                   )}

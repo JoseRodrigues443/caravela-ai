@@ -403,6 +403,46 @@ class APIClient {
     });
   }
 
+  async suggestActions(event: any): Promise<{ suggestions: any[] }> {
+    return this.request('/api/v1/ai/suggest-actions', {
+      method: 'POST',
+      body: JSON.stringify(event),
+    });
+  }
+
+  async getAIModels(): Promise<{ models: any[] }> {
+    return this.request('/api/v1/ai/models');
+  }
+
+  async pullAIModel(model: string): Promise<void> {
+    return this.request('/api/v1/ai/models/pull', {
+      method: 'POST',
+      body: JSON.stringify({ model }),
+    });
+  }
+
+  async getAIConfig(): Promise<any> {
+    return this.request('/api/v1/ai/settings');
+  }
+
+  async updateAIConfig(config: any): Promise<any> {
+    return this.request('/api/v1/ai/settings', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
+  }
+
+  async getAIHealth(): Promise<any> {
+    return this.request('/api/v1/ai/health');
+  }
+
+  async aiComplete(request: any): Promise<any> {
+    return this.request('/api/v1/ai/complete', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
+  }
+
   // Integration management
   async getIntegrationSchemas(): Promise<{ schemas: IntegrationSchema[]; count: number }> {
     return this.request('/api/integrations/schemas');
