@@ -77,6 +77,11 @@ func InitializeSchema(db *sql.DB) error {
 		return fmt.Errorf("failed to create AI settings table: %w", err)
 	}
 
+	// Create integration settings table
+	if err := createIntegrationSettingsTable(db); err != nil {
+		return fmt.Errorf("failed to create integration settings table: %w", err)
+	}
+
 	return nil
 }
 
@@ -315,6 +320,24 @@ func createAISettingsTable(db *sql.DB) error {
 		blacklist TEXT, -- JSON array of integration types
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	)`)
+	return err
+}
+
+func createIntegrationSettingsTable(db *sql.DB) error {
+	_, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS integration_settings (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		service_id INTEGER NOT NULL UNIQUE,
+		fetch_interval TEXT NOT NULL DEFAULT '2h',
+		enabled BOOLEAN DEFAULT TRUE,
+		custom_settings BLOB, -- JSON encoded integration-specific settings
+		last_fetch_time TIMESTAMP,
+		last_fetch_status TEXT, -- 'success', 'error', 'running'
+		last_fetch_error TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
 	)`)
 	return err
 }

@@ -1435,6 +1435,50 @@ func (z *ZapierIntegration) GetChannels(ctx context.Context) ([]integrations.Gen
 	return []integrations.GenericChannel{}, nil
 }
 
+// GetDefaultSettings returns default settings for Zapier integration
+func (z *ZapierIntegration) GetDefaultSettings() integrations.IntegrationSettings {
+	return integrations.IntegrationSettings{
+		FetchInterval:  "1h", // Zapier automation monitoring
+		Enabled:        true,
+		CustomSettings: make(map[string]interface{}),
+	}
+}
+
+// GetSettingsSchema returns the schema for Zapier-specific settings
+func (z *ZapierIntegration) GetSettingsSchema() integrations.IntegrationSettingsSchema {
+	return integrations.IntegrationSettingsSchema{
+		DefaultFetchInterval: "1h",
+		FetchIntervalOptions: []integrations.FetchIntervalOption{
+			{Value: "15m", Label: "Every 15 minutes"},
+			{Value: "30m", Label: "Every 30 minutes"},
+			{Value: "1h", Label: "Every hour"},
+			{Value: "2h", Label: "Every 2 hours"},
+			{Value: "6h", Label: "Every 6 hours"},
+			{Value: "12h", Label: "Every 12 hours"},
+		},
+		CustomFields: []integrations.IntegrationSettingsField{
+			{
+				Name:        "includeSharedZaps",
+				Label:       "Include Shared Zaps",
+				Type:        "boolean",
+				Required:    false,
+				Description: "Include shared Zaps in monitoring",
+				Default:     true,
+			},
+		},
+	}
+}
+
+// ValidateSettings validates Zapier-specific settings
+func (z *ZapierIntegration) ValidateSettings(settings map[string]interface{}) error {
+	if includeShared, ok := settings["includeSharedZaps"]; ok {
+		if _, isBool := includeShared.(bool); !isBool {
+			return errors.New("includeSharedZaps must be a boolean")
+		}
+	}
+	return nil
+}
+
 // init registers the Zapier integration with the registry
 func init() {
 	integrations.RegisterIntegration("zapier", &ZapierIntegration{})

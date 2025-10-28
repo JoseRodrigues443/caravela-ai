@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bufio"
 	"caravela-ai/src/core/database"
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"time"
 
@@ -16,17 +18,21 @@ type Server struct {
 	handler *Handler
 	mux     *http.ServeMux
 	addr    string
+	wsHub   *WebSocketHub
 }
 
 // NewServer creates a new API server
 func NewServer(repo *database.Repository, store database.DataStore, addr string) *Server {
+	wsHub := NewWebSocketHub()
 	handler := NewHandler(repo, store)
+	handler.SetWebSocketHub(wsHub)
 	mux := http.NewServeMux()
 
 	s := &Server{
 		handler: handler,
 		mux:     mux,
 		addr:    addr,
+		wsHub:   wsHub,
 	}
 
 	s.setupRoutes()
@@ -88,10 +94,31 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/integrations/services", s.handler.RegisterService)
 	s.mux.HandleFunc("PUT /api/integrations/services/{id}", s.handler.UpdateService)
 	s.mux.HandleFunc("DELETE /api/integrations/services/{id}", s.handler.DeleteService)
+
+	// Integration settings endpoints
+	s.mux.HandleFunc("GET /api/services/{id}/settings", s.handler.GetIntegrationSettings)
+	s.mux.HandleFunc("POST /api/services/{id}/settings", s.handler.CreateIntegrationSettings)
+	s.mux.HandleFunc("PUT /api/services/{id}/settings", s.handler.UpdateIntegrationSettings)
+	s.mux.HandleFunc("DELETE /api/services/{id}/settings", s.handler.DeleteIntegrationSettings)
+	s.mux.HandleFunc("GET /api/integration-settings", s.handler.GetAllIntegrationSettings)
+
+	// Manual fetch trigger endpoint
+	s.mux.HandleFunc("POST /api/services/{id}/fetch", s.handler.TriggerFetch)
+
+	// WebSocket endpoint for real-time notifications
+	s.mux.HandleFunc("GET /api/ws", s.wsHub.HandleWebSocket)
 }
 
 // Start starts the HTTP server
 func (s *Server) Start() error {
+	// Start WebSocket hub
+	go s.wsHub.Run()
+
+	// Ensure all existing services have integration settings
+	if err := s.handler.EnsureIntegrationSettings(); err != nil {
+		log.Printf("Warning: Failed to ensure integration settings: %v", err)
+	}
+
 	// Wrap the mux with middleware
 	handler := corsMiddleware(loggingMiddleware(s.mux))
 
@@ -104,11 +131,20 @@ func (s *Server) Start() error {
 	}
 
 	log.Printf("Starting API server on %s", s.addr)
+	log.Printf("WebSocket endpoint available at ws://%s/api/ws", s.addr)
 	return server.ListenAndServe()
 }
 
 // StartWithGracefulShutdown starts the server with graceful shutdown support
 func (s *Server) StartWithGracefulShutdown(ctx context.Context) error {
+	// Start WebSocket hub
+	go s.wsHub.Run()
+
+	// Ensure all existing services have integration settings
+	if err := s.handler.EnsureIntegrationSettings(); err != nil {
+		log.Printf("Warning: Failed to ensure integration settings: %v", err)
+	}
+
 	// Wrap the mux with middleware
 	handler := corsMiddleware(loggingMiddleware(s.mux))
 
@@ -196,4 +232,12 @@ type responseWriter struct {
 func (rw *responseWriter) WriteHeader(code int) {
 	rw.statusCode = code
 	rw.ResponseWriter.WriteHeader(code)
+}
+
+// Hijack implements http.Hijacker interface for WebSocket support
+func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hijacker, ok := rw.ResponseWriter.(http.Hijacker); ok {
+		return hijacker.Hijack()
+	}
+	return nil, nil, fmt.Errorf("underlying ResponseWriter does not support hijacking")
 }

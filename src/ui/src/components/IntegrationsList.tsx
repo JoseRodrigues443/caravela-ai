@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { apiClient, Service } from '../api/client';
 import { EditServiceModal } from './EditServiceModal';
 import { ConfirmationDialog } from './ConfirmationDialog';
+import { IntegrationSettingsModal } from './IntegrationSettings';
 import { icons } from '../icons';
 
 interface IntegrationsListProps {
@@ -15,6 +16,7 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
   const [error, setError] = useState<string | null>(null);
   const [editingService, setEditingService] = useState<Service | null>(null);
   const [deletingService, setDeletingService] = useState<Service | null>(null);
+  const [settingsService, setSettingsService] = useState<Service | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
   const fetchServices = async () => {
@@ -48,6 +50,10 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
 
   const handleDeleteService = (service: Service) => {
     setDeletingService(service);
+  };
+
+  const handleSettingsService = (service: Service) => {
+    setSettingsService(service);
   };
 
   const handleEditSuccess = (updatedService: Service) => {
@@ -180,6 +186,15 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
               {service.active ? getActiveStatusBadge() : getInactiveStatusBadge()}
               <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
+                  onClick={() => handleSettingsService(service)}
+                  className="p-1 text-muted-foreground hover:text-caravela-blue transition-colors"
+                  title="Integration settings"
+                >
+                  <svg viewBox={icons.Settings.viewBox} fill="currentColor" className="w-4 h-4">
+                    <path d={icons.Settings.path} />
+                  </svg>
+                </button>
+                <button
                   onClick={() => handleEditService(service)}
                   className="p-1 text-muted-foreground hover:text-caravela-teal transition-colors"
                   title="Edit integration"
@@ -223,6 +238,14 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
         onCancel={handleDeleteCancel}
         variant="danger"
       />
+
+      {/* Integration Settings Modal */}
+      {settingsService && (
+        <IntegrationSettingsModal
+          service={settingsService}
+          onClose={() => setSettingsService(null)}
+        />
+      )}
     </div>
   );
 };

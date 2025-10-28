@@ -1905,6 +1905,65 @@ func (s *SlackIntegration) GetChannels(ctx context.Context) ([]integrations.Gene
 	return []integrations.GenericChannel{}, nil
 }
 
+// GetDefaultSettings returns default settings for Slack integration
+func (s *SlackIntegration) GetDefaultSettings() integrations.IntegrationSettings {
+	return integrations.IntegrationSettings{
+		FetchInterval:  "30m", // Slack messages are real-time, so check frequently
+		Enabled:        true,
+		CustomSettings: make(map[string]interface{}),
+	}
+}
+
+// GetSettingsSchema returns the schema for Slack-specific settings
+func (s *SlackIntegration) GetSettingsSchema() integrations.IntegrationSettingsSchema {
+	return integrations.IntegrationSettingsSchema{
+		DefaultFetchInterval: "30m",
+		FetchIntervalOptions: []integrations.FetchIntervalOption{
+			{Value: "5m", Label: "Every 5 minutes"},
+			{Value: "15m", Label: "Every 15 minutes"},
+			{Value: "30m", Label: "Every 30 minutes"},
+			{Value: "1h", Label: "Every hour"},
+			{Value: "2h", Label: "Every 2 hours"},
+			{Value: "6h", Label: "Every 6 hours"},
+		},
+		CustomFields: []integrations.IntegrationSettingsField{
+			{
+				Name:        "includeDirectMessages",
+				Label:       "Include Direct Messages",
+				Type:        "boolean",
+				Required:    false,
+				Description: "Include direct messages in data fetching",
+				Default:     false,
+			},
+			{
+				Name:        "includePrivateChannels",
+				Label:       "Include Private Channels",
+				Type:        "boolean",
+				Required:    false,
+				Description: "Include private channels in data fetching",
+				Default:     true,
+			},
+		},
+	}
+}
+
+// ValidateSettings validates Slack-specific settings
+func (s *SlackIntegration) ValidateSettings(settings map[string]interface{}) error {
+	if includeDMs, ok := settings["includeDirectMessages"]; ok {
+		if _, isBool := includeDMs.(bool); !isBool {
+			return errors.New("includeDirectMessages must be a boolean")
+		}
+	}
+	
+	if includePrivate, ok := settings["includePrivateChannels"]; ok {
+		if _, isBool := includePrivate.(bool); !isBool {
+			return errors.New("includePrivateChannels must be a boolean")
+		}
+	}
+	
+	return nil
+}
+
 func init() {
 	// Register this integration with the registry
 	integrations.RegisterIntegration("slack", &SlackIntegration{})

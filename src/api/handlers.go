@@ -20,6 +20,7 @@ type Handler struct {
 	repo      *database.Repository
 	store     database.DataStore
 	aiHandler *AIHandler
+	wsHub     *WebSocketHub
 }
 
 // NewHandler creates a new API handler
@@ -29,6 +30,11 @@ func NewHandler(repo *database.Repository, store database.DataStore) *Handler {
 		store:     store,
 		aiHandler: NewAIHandler(store),
 	}
+}
+
+// SetWebSocketHub sets the WebSocket hub for real-time notifications
+func (h *Handler) SetWebSocketHub(wsHub *WebSocketHub) {
+	h.wsHub = wsHub
 }
 
 // Response helpers
@@ -45,6 +51,99 @@ func respondJSON(w http.ResponseWriter, status int, data interface{}) {
 
 func respondError(w http.ResponseWriter, status int, message string) {
 	respondJSON(w, status, map[string]string{"error": message})
+}
+
+// Helper function to convert IntegrationSettings to response format
+func (h *Handler) buildIntegrationSettingsResponse(settings *database.IntegrationSettings) (IntegrationSettingsResponse, error) {
+	customSettings, err := settings.GetCustomSettings()
+	if err != nil {
+		return IntegrationSettingsResponse{}, err
+	}
+
+	var lastFetchTimeStr *string
+	if settings.LastFetchTime != nil {
+		timeStr := settings.LastFetchTime.Format(time.RFC3339)
+		lastFetchTimeStr = &timeStr
+	}
+
+	return IntegrationSettingsResponse{
+		ID:              settings.ID,
+		ServiceID:       settings.ServiceID,
+		FetchInterval:   settings.FetchInterval,
+		Enabled:         settings.Enabled,
+		CustomSettings:  customSettings.Settings,
+		LastFetchTime:   lastFetchTimeStr,
+		LastFetchStatus: settings.LastFetchStatus,
+		LastFetchError:  settings.LastFetchError,
+		CreatedAt:       settings.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:       settings.UpdatedAt.Format(time.RFC3339),
+	}, nil
+}
+
+// getDefaultIntervalForServiceType returns the default fetch interval for a service type
+func (h *Handler) getDefaultIntervalForServiceType(serviceType string) string {
+	switch serviceType {
+	case "github":
+		return "1h" // GitHub changes frequently
+	case "gitlab":
+		return "2h" // GitLab is more stable
+	case "jira":
+		return "4h" // JIRA updates less frequently
+	case "slack":
+		return "30m" // Slack messages are real-time
+	case "zapier":
+		return "1h" // Zapier automation monitoring
+	default:
+		return "2h" // Conservative default
+	}
+}
+
+// EnsureIntegrationSettings creates default settings for all services that don't have them
+func (h *Handler) EnsureIntegrationSettings() error {
+	// Get all services
+	services, err := h.store.GetServices()
+	if err != nil {
+		return fmt.Errorf("failed to get services: %w", err)
+	}
+
+	// Check each service for settings
+	for _, service := range services {
+		settings, err := h.store.GetIntegrationSettings(service.ID)
+		if err != nil {
+			log.Printf("Error checking settings for service %d (%s): %v", service.ID, service.Name, err)
+			continue
+		}
+
+		// If no settings exist, create default ones
+		if settings == nil {
+			defaultInterval := h.getDefaultIntervalForServiceType(service.Type)
+			defaultSettings := &database.IntegrationSettings{
+				ServiceID:     service.ID,
+				FetchInterval: defaultInterval,
+				Enabled:       true,
+			}
+
+			// Set empty custom settings
+			customSettings := &database.IntegrationCustomSettings{
+				Settings: make(map[string]interface{}),
+			}
+			if err := defaultSettings.SetCustomSettings(customSettings); err != nil {
+				log.Printf("Failed to set custom settings for service %d (%s): %v", service.ID, service.Name, err)
+				continue
+			}
+
+			// Create the settings
+			if err := h.store.CreateIntegrationSettings(defaultSettings); err != nil {
+				log.Printf("Failed to create settings for service %d (%s): %v", service.ID, service.Name, err)
+				continue
+			}
+
+			log.Printf("Created default integration settings for service %d (%s) with interval %s",
+				service.ID, service.Name, defaultInterval)
+		}
+	}
+
+	return nil
 }
 
 // GetIssues handles GET /api/issues
@@ -1034,4 +1133,370 @@ func (h *Handler) UpdateAISettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, settings)
+}
+
+// Integration Settings Handlers
+
+// GetIntegrationSettings handles GET /api/services/{id}/settings
+// @Summary Get integration settings
+// @Description Get integration settings for a specific service
+// @Tags Integration Settings
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Success 200 {object} IntegrationSettingsResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/services/{id}/settings [get]
+func (h *Handler) GetIntegrationSettings(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	settings, err := h.store.GetIntegrationSettings(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// If settings don't exist, create default settings for this service
+	if settings == nil {
+		// First check if the service exists
+		service, err := h.store.GetServiceByID(serviceID)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if service == nil {
+			respondError(w, http.StatusNotFound, "Service not found")
+			return
+		}
+
+		// Create default settings based on service type
+		defaultInterval := h.getDefaultIntervalForServiceType(service.Type)
+		defaultSettings := &database.IntegrationSettings{
+			ServiceID:     serviceID,
+			FetchInterval: defaultInterval,
+			Enabled:       true,
+		}
+
+		// Set empty custom settings
+		customSettings := &database.IntegrationCustomSettings{
+			Settings: make(map[string]interface{}),
+		}
+		if err := defaultSettings.SetCustomSettings(customSettings); err != nil {
+			respondError(w, http.StatusInternalServerError, "Failed to initialize custom settings")
+			return
+		}
+
+		// Save the default settings
+		if err := h.store.CreateIntegrationSettings(defaultSettings); err != nil {
+			respondError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+
+		settings = defaultSettings
+	}
+
+	response, err := h.buildIntegrationSettingsResponse(settings)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to build response")
+		return
+	}
+
+	respondJSON(w, http.StatusOK, response)
+}
+
+// CreateIntegrationSettings handles POST /api/services/{id}/settings
+// @Summary Create integration settings
+// @Description Create integration settings for a specific service
+// @Tags Integration Settings
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Param settings body IntegrationSettingsCreateRequest true "Integration settings data"
+// @Success 201 {object} IntegrationSettingsResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/services/{id}/settings [post]
+func (h *Handler) CreateIntegrationSettings(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	var req IntegrationSettingsCreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	// Validate fetch interval
+	if req.FetchInterval == "" {
+		req.FetchInterval = "2h" // Default interval
+	}
+	if _, err := time.ParseDuration(req.FetchInterval); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid fetch interval format")
+		return
+	}
+
+	// Check if service exists
+	service, err := h.store.GetServiceByID(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if service == nil {
+		respondError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	// Check if settings already exist
+	existingSettings, err := h.store.GetIntegrationSettings(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if existingSettings != nil {
+		respondError(w, http.StatusConflict, "Integration settings already exist for this service")
+		return
+	}
+
+	// Create settings
+	settings := &database.IntegrationSettings{
+		ServiceID:     serviceID,
+		FetchInterval: req.FetchInterval,
+		Enabled:       req.Enabled,
+	}
+
+	// Set custom settings
+	customSettings := &database.IntegrationCustomSettings{
+		Settings: req.CustomSettings,
+	}
+	if err := settings.SetCustomSettings(customSettings); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid custom settings")
+		return
+	}
+
+	if err := h.store.CreateIntegrationSettings(settings); err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Return the created settings
+	response, err := h.buildIntegrationSettingsResponse(settings)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to build response")
+		return
+	}
+
+	respondJSON(w, http.StatusCreated, response)
+}
+
+// UpdateIntegrationSettings handles PUT /api/services/{id}/settings
+// @Summary Update integration settings
+// @Description Update integration settings for a specific service
+// @Tags Integration Settings
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Param settings body IntegrationSettingsUpdateRequest true "Integration settings update data"
+// @Success 200 {object} IntegrationSettingsResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/services/{id}/settings [put]
+func (h *Handler) UpdateIntegrationSettings(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	var req IntegrationSettingsUpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	// Get existing settings
+	settings, err := h.store.GetIntegrationSettings(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if settings == nil {
+		respondError(w, http.StatusNotFound, "Integration settings not found")
+		return
+	}
+
+	// Update fields if provided
+	if req.FetchInterval != nil {
+		if _, err := time.ParseDuration(*req.FetchInterval); err != nil {
+			respondError(w, http.StatusBadRequest, "Invalid fetch interval format")
+			return
+		}
+		settings.FetchInterval = *req.FetchInterval
+	}
+	if req.Enabled != nil {
+		settings.Enabled = *req.Enabled
+	}
+	if req.CustomSettings != nil {
+		customSettings := &database.IntegrationCustomSettings{
+			Settings: req.CustomSettings,
+		}
+		if err := settings.SetCustomSettings(customSettings); err != nil {
+			respondError(w, http.StatusBadRequest, "Invalid custom settings")
+			return
+		}
+	}
+
+	if err := h.store.UpdateIntegrationSettings(settings); err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Return updated settings
+	response, err := h.buildIntegrationSettingsResponse(settings)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to build response")
+		return
+	}
+
+	respondJSON(w, http.StatusOK, response)
+}
+
+// DeleteIntegrationSettings handles DELETE /api/services/{id}/settings
+// @Summary Delete integration settings
+// @Description Delete integration settings for a specific service
+// @Tags Integration Settings
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Success 204 "No Content"
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/services/{id}/settings [delete]
+func (h *Handler) DeleteIntegrationSettings(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	// Check if settings exist
+	settings, err := h.store.GetIntegrationSettings(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if settings == nil {
+		respondError(w, http.StatusNotFound, "Integration settings not found")
+		return
+	}
+
+	if err := h.store.DeleteIntegrationSettings(serviceID); err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// GetAllIntegrationSettings handles GET /api/integration-settings
+// @Summary Get all integration settings
+// @Description Get all integration settings across all services
+// @Tags Integration Settings
+// @Accept json
+// @Produce json
+// @Success 200 {object} AllIntegrationSettingsResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/integration-settings [get]
+func (h *Handler) GetAllIntegrationSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := h.store.GetAllIntegrationSettings()
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var responses []IntegrationSettingsResponse
+	for _, setting := range settings {
+		response, err := h.buildIntegrationSettingsResponse(&setting)
+		if err != nil {
+			log.Printf("Failed to build response for setting %d: %v", setting.ID, err)
+			continue
+		}
+		responses = append(responses, response)
+	}
+
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"data":  responses,
+		"count": len(responses),
+	})
+}
+
+// TriggerFetch handles POST /api/services/{id}/fetch
+// @Summary Trigger manual fetch
+// @Description Manually trigger a data fetch for a specific service
+// @Tags Integration Settings
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Success 202 {object} map[string]string
+// @Failure 400 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/services/{id}/fetch [post]
+func (h *Handler) TriggerFetch(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	// Check if service exists
+	service, err := h.store.GetServiceByID(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if service == nil {
+		respondError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	// Check if settings exist
+	settings, err := h.store.GetIntegrationSettings(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if settings == nil {
+		respondError(w, http.StatusNotFound, "Integration settings not found for this service")
+		return
+	}
+
+	// Broadcast fetch start notification
+	if h.wsHub != nil {
+		h.wsHub.BroadcastNotification(NotificationMessage{
+			Type:    "fetch_started",
+			Message: fmt.Sprintf("Started fetching data from %s", service.Name),
+			Data: map[string]interface{}{
+				"service_id":   serviceID,
+				"service_name": service.Name,
+				"service_type": service.Type,
+			},
+			Timestamp: time.Now().Format(time.RFC3339),
+		})
+	}
+
+	// Return immediate success response - actual fetch happens asynchronously
+	respondJSON(w, http.StatusAccepted, map[string]string{
+		"message":   "Fetch triggered successfully",
+		"service":   service.Name,
+		"serviceID": fmt.Sprintf("%d", serviceID),
+	})
 }

@@ -244,6 +244,55 @@ export interface ServiceRegistrationRequest {
   credentials: Record<string, string>;
 }
 
+// Integration Settings Interfaces
+export interface IntegrationSettings {
+  id: number;
+  service_id: number;
+  fetch_interval: string;
+  enabled: boolean;
+  custom_settings: Record<string, any>;
+  last_fetch_time?: string;
+  last_fetch_status: string;
+  last_fetch_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IntegrationSettingsCreateRequest {
+  fetch_interval: string;
+  enabled: boolean;
+  custom_settings?: Record<string, any>;
+}
+
+export interface IntegrationSettingsUpdateRequest {
+  fetch_interval?: string;
+  enabled?: boolean;
+  custom_settings?: Record<string, any>;
+}
+
+export interface FetchIntervalOption {
+  value: string;
+  label: string;
+}
+
+export interface IntegrationSettingsField {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  description?: string;
+  placeholder?: string;
+  default?: any;
+  options?: FieldOption[];
+  validation?: FieldValidation;
+}
+
+export interface IntegrationSettingsSchema {
+  defaultFetchInterval: string;
+  fetchIntervalOptions: FetchIntervalOption[];
+  customFields: IntegrationSettingsField[];
+}
+
 class APIClient {
   private readonly baseURL: string;
 
@@ -478,6 +527,47 @@ class APIClient {
 
   async getServiceById(id: number): Promise<Service> {
     return this.request(`/api/integrations/services/${id}`);
+  }
+
+  // Integration Settings API methods
+  async getIntegrationSettings(serviceId: number): Promise<IntegrationSettings> {
+    return this.request(`/api/services/${serviceId}/settings`);
+  }
+
+  async createIntegrationSettings(
+    serviceId: number, 
+    settings: IntegrationSettingsCreateRequest
+  ): Promise<IntegrationSettings> {
+    return this.request(`/api/services/${serviceId}/settings`, {
+      method: 'POST',
+      body: JSON.stringify(settings),
+    });
+  }
+
+  async updateIntegrationSettings(
+    serviceId: number, 
+    settings: IntegrationSettingsUpdateRequest
+  ): Promise<IntegrationSettings> {
+    return this.request(`/api/services/${serviceId}/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    });
+  }
+
+  async deleteIntegrationSettings(serviceId: number): Promise<void> {
+    return this.request(`/api/services/${serviceId}/settings`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getAllIntegrationSettings(): Promise<{ data: IntegrationSettings[]; count: number }> {
+    return this.request('/api/integration-settings');
+  }
+
+  async triggerFetch(serviceId: number): Promise<{ message: string; service: string; serviceID: string }> {
+    return this.request(`/api/services/${serviceId}/fetch`, {
+      method: 'POST',
+    });
   }
 }
 

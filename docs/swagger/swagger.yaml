@@ -194,6 +194,17 @@ definitions:
       timestamp:
         type: string
     type: object
+  api.AllIntegrationSettingsResponse:
+    description: List of all integration settings
+    properties:
+      count:
+        example: 5
+        type: integer
+      data:
+        items:
+          $ref: '#/definitions/api.IntegrationSettingsResponse'
+        type: array
+    type: object
   api.BatchSuggestionsResponseSwagger:
     description: Batch processing results for multiple events
     properties:
@@ -281,6 +292,65 @@ definitions:
           $ref: '#/definitions/integrations.IntegrationSchema'
         type: array
     type: object
+  api.IntegrationSettingsCreateRequest:
+    description: Request body for creating integration settings
+    properties:
+      custom_settings:
+        additionalProperties: true
+        type: object
+      enabled:
+        example: true
+        type: boolean
+      fetch_interval:
+        example: 2h
+        type: string
+    type: object
+  api.IntegrationSettingsResponse:
+    description: Integration settings for a specific service
+    properties:
+      created_at:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+      custom_settings:
+        additionalProperties: true
+        type: object
+      enabled:
+        example: true
+        type: boolean
+      fetch_interval:
+        example: 2h
+        type: string
+      id:
+        example: 1
+        type: integer
+      last_fetch_error:
+        type: string
+      last_fetch_status:
+        example: success
+        type: string
+      last_fetch_time:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+      service_id:
+        example: 1
+        type: integer
+      updated_at:
+        example: "2024-01-01T00:00:00Z"
+        type: string
+    type: object
+  api.IntegrationSettingsUpdateRequest:
+    description: Request body for updating integration settings
+    properties:
+      custom_settings:
+        additionalProperties: true
+        type: object
+      enabled:
+        example: true
+        type: boolean
+      fetch_interval:
+        example: 2h
+        type: string
+    type: object
   api.IssuesResponse:
     description: Paginated list of issues from all integrated services
     properties:
@@ -361,42 +431,8 @@ definitions:
         type: integer
     type: object
   api.ServiceRegistrationRequest:
-    properties:
-      active:
-        type: boolean
-      configuration:
-        additionalProperties: true
-        type: object
-      credentials:
-        additionalProperties:
-          type: string
-        type: object
-      description:
-        type: string
-      endpoint:
-        type: string
-      name:
-        type: string
-      type:
-        type: string
     type: object
   api.ServiceUpdateRequest:
-    properties:
-      active:
-        type: boolean
-      configuration:
-        additionalProperties: true
-        type: object
-      credentials:
-        additionalProperties:
-          type: string
-        type: object
-      description:
-        type: string
-      endpoint:
-        type: string
-      name:
-        type: string
     type: object
   api.ServicesResponse:
     description: List of registered integration services
@@ -985,6 +1021,25 @@ paths:
       summary: Health check
       tags:
       - System
+  /api/integration-settings:
+    get:
+      consumes:
+      - application/json
+      description: Get all integration settings across all services
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.AllIntegrationSettingsResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get all integration settings
+      tags:
+      - Integration Settings
   /api/integrations/schemas:
     get:
       consumes:
@@ -1381,6 +1436,168 @@ paths:
       summary: Get pull request by ID
       tags:
       - Pull Requests
+  /api/services/{id}/fetch:
+    post:
+      consumes:
+      - application/json
+      description: Manually trigger a data fetch for a specific service
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Trigger manual fetch
+      tags:
+      - Integration Settings
+  /api/services/{id}/settings:
+    delete:
+      consumes:
+      - application/json
+      description: Delete integration settings for a specific service
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Delete integration settings
+      tags:
+      - Integration Settings
+    get:
+      consumes:
+      - application/json
+      description: Get integration settings for a specific service
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.IntegrationSettingsResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Get integration settings
+      tags:
+      - Integration Settings
+    post:
+      consumes:
+      - application/json
+      description: Create integration settings for a specific service
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Integration settings data
+        in: body
+        name: settings
+        required: true
+        schema:
+          $ref: '#/definitions/api.IntegrationSettingsCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/api.IntegrationSettingsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Create integration settings
+      tags:
+      - Integration Settings
+    put:
+      consumes:
+      - application/json
+      description: Update integration settings for a specific service
+      parameters:
+      - description: Service ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Integration settings update data
+        in: body
+        name: settings
+        required: true
+        schema:
+          $ref: '#/definitions/api.IntegrationSettingsUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.IntegrationSettingsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Update integration settings
+      tags:
+      - Integration Settings
   /api/stats:
     get:
       consumes:
@@ -1634,4 +1851,22 @@ paths:
       summary: Get all work items
       tags:
       - Work Items
+  /api/ws:
+    get:
+      consumes:
+      - application/json
+      description: WebSocket endpoint for real-time notifications about fetch operations
+        and system events
+      produces:
+      - application/json
+      responses:
+        "101":
+          description: Switching Protocols - WebSocket connection established
+        "400":
+          description: Bad Request - Failed to upgrade to WebSocket
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: WebSocket endpoint for real-time notifications
+      tags:
+      - WebSocket
 swagger: "2.0"

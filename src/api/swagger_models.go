@@ -186,3 +186,43 @@ type BatchSuggestionsResponseSwagger struct {
 	Count     int                            `json:"count" example:"3"`
 	Timestamp string                         `json:"timestamp" example:"2024-01-01T00:00:00Z"`
 }
+
+// Integration Settings Types
+
+// IntegrationSettingsResponse represents the response for integration settings endpoints
+// @Description Integration settings for a specific service
+type IntegrationSettingsResponse struct {
+	ID              int64                  `json:"id" example:"1"`
+	ServiceID       int64                  `json:"service_id" example:"1"`
+	FetchInterval   string                 `json:"fetch_interval" example:"2h"`
+	Enabled         bool                   `json:"enabled" example:"true"`
+	CustomSettings  map[string]interface{} `json:"custom_settings"`
+	LastFetchTime   *string                `json:"last_fetch_time,omitempty" example:"2024-01-01T00:00:00Z"`
+	LastFetchStatus string                 `json:"last_fetch_status" example:"success"`
+	LastFetchError  string                 `json:"last_fetch_error,omitempty"`
+	CreatedAt       string                 `json:"created_at" example:"2024-01-01T00:00:00Z"`
+	UpdatedAt       string                 `json:"updated_at" example:"2024-01-01T00:00:00Z"`
+}
+
+// IntegrationSettingsCreateRequest represents the request for creating integration settings
+// @Description Request body for creating integration settings
+type IntegrationSettingsCreateRequest struct {
+	FetchInterval  string                 `json:"fetch_interval" example:"2h"`
+	Enabled        bool                   `json:"enabled" example:"true"`
+	CustomSettings map[string]interface{} `json:"custom_settings,omitempty"`
+}
+
+// IntegrationSettingsUpdateRequest represents the request for updating integration settings
+// @Description Request body for updating integration settings
+type IntegrationSettingsUpdateRequest struct {
+	FetchInterval  *string                `json:"fetch_interval,omitempty" example:"2h"`
+	Enabled        *bool                  `json:"enabled,omitempty" example:"true"`
+	CustomSettings map[string]interface{} `json:"custom_settings,omitempty"`
+}
+
+// AllIntegrationSettingsResponse represents the response for all integration settings
+// @Description List of all integration settings
+type AllIntegrationSettingsResponse struct {
+	Data  []IntegrationSettingsResponse `json:"data"`
+	Count int                           `json:"count" example:"5"`
+}

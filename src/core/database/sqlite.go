@@ -559,3 +559,207 @@ func (s *SQLiteStore) UpdateAISettings(settings *AISettings) error {
 
 	return nil
 }
+
+// GetIntegrationSettings retrieves integration settings for a specific service
+func (s *SQLiteStore) GetIntegrationSettings(serviceID int64) (*IntegrationSettings, error) {
+	query := `SELECT id, service_id, fetch_interval, enabled, custom_settings, 
+			  last_fetch_time, last_fetch_status, last_fetch_error, created_at, updated_at 
+			  FROM integration_settings WHERE service_id = ?`
+
+	var settings IntegrationSettings
+	var customSettingsData []byte
+	var lastFetchTime sql.NullTime
+
+	err := s.db.QueryRow(query, serviceID).Scan(
+		&settings.ID,
+		&settings.ServiceID,
+		&settings.FetchInterval,
+		&settings.Enabled,
+		&customSettingsData,
+		&lastFetchTime,
+		&settings.LastFetchStatus,
+		&settings.LastFetchError,
+		&settings.CreatedAt,
+		&settings.UpdatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		return nil, nil // No settings found
+	} else if err != nil {
+		return nil, fmt.Errorf("failed to get integration settings: %w", err)
+	}
+
+	settings.CustomSettings = customSettingsData
+	if lastFetchTime.Valid {
+		settings.LastFetchTime = &lastFetchTime.Time
+	}
+
+	return &settings, nil
+}
+
+// GetAllIntegrationSettings retrieves all integration settings
+func (s *SQLiteStore) GetAllIntegrationSettings() ([]IntegrationSettings, error) {
+	query := `SELECT id, service_id, fetch_interval, enabled, custom_settings, 
+			  last_fetch_time, last_fetch_status, last_fetch_error, created_at, updated_at 
+			  FROM integration_settings ORDER BY created_at ASC`
+
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query integration settings: %w", err)
+	}
+	defer rows.Close()
+
+	var settings []IntegrationSettings
+	for rows.Next() {
+		var setting IntegrationSettings
+		var customSettingsData []byte
+		var lastFetchTime sql.NullTime
+
+		err := rows.Scan(
+			&setting.ID,
+			&setting.ServiceID,
+			&setting.FetchInterval,
+			&setting.Enabled,
+			&customSettingsData,
+			&lastFetchTime,
+			&setting.LastFetchStatus,
+			&setting.LastFetchError,
+			&setting.CreatedAt,
+			&setting.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan integration settings: %w", err)
+		}
+
+		setting.CustomSettings = customSettingsData
+		if lastFetchTime.Valid {
+			setting.LastFetchTime = &lastFetchTime.Time
+		}
+
+		settings = append(settings, setting)
+	}
+
+	return settings, nil
+}
+
+// CreateIntegrationSettings creates new integration settings
+func (s *SQLiteStore) CreateIntegrationSettings(settings *IntegrationSettings) error {
+	now := time.Now()
+	settings.CreatedAt = now
+	settings.UpdatedAt = now
+
+	query := `INSERT INTO integration_settings (service_id, fetch_interval, enabled, custom_settings, 
+			  last_fetch_time, last_fetch_status, last_fetch_error, created_at, updated_at) 
+			  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	result, err := s.db.Exec(
+		query,
+		settings.ServiceID,
+		settings.FetchInterval,
+		settings.Enabled,
+		settings.CustomSettings,
+		settings.LastFetchTime,
+		settings.LastFetchStatus,
+		settings.LastFetchError,
+		settings.CreatedAt,
+		settings.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create integration settings: %w", err)
+	}
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("failed to get integration settings ID: %w", err)
+	}
+	settings.ID = id
+
+	return nil
+}
+
+// UpdateIntegrationSettings updates existing integration settings
+func (s *SQLiteStore) UpdateIntegrationSettings(settings *IntegrationSettings) error {
+	settings.UpdatedAt = time.Now()
+
+	query := `UPDATE integration_settings SET 
+			  fetch_interval = ?, enabled = ?, custom_settings = ?, 
+			  last_fetch_time = ?, last_fetch_status = ?, last_fetch_error = ?, 
+			  updated_at = ? 
+			  WHERE service_id = ?`
+
+	_, err := s.db.Exec(
+		query,
+		settings.FetchInterval,
+		settings.Enabled,
+		settings.CustomSettings,
+		settings.LastFetchTime,
+		settings.LastFetchStatus,
+		settings.LastFetchError,
+		settings.UpdatedAt,
+		settings.ServiceID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update integration settings: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteIntegrationSettings deletes integration settings for a service
+func (s *SQLiteStore) DeleteIntegrationSettings(serviceID int64) error {
+	query := `DELETE FROM integration_settings WHERE service_id = ?`
+	_, err := s.db.Exec(query, serviceID)
+	if err != nil {
+		return fmt.Errorf("failed to delete integration settings: %w", err)
+	}
+	return nil
+}
+
+// GetIntegrationSettingsForScheduling retrieves all enabled integration settings that need scheduling
+func (s *SQLiteStore) GetIntegrationSettingsForScheduling() ([]IntegrationSettings, error) {
+	query := `SELECT is.id, is.service_id, is.fetch_interval, is.enabled, is.custom_settings, 
+			  is.last_fetch_time, is.last_fetch_status, is.last_fetch_error, 
+			  is.created_at, is.updated_at 
+			  FROM integration_settings is
+			  INNER JOIN services s ON is.service_id = s.id
+			  WHERE is.enabled = TRUE AND s.active = TRUE
+			  ORDER BY is.last_fetch_time ASC NULLS FIRST`
+
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query integration settings for scheduling: %w", err)
+	}
+	defer rows.Close()
+
+	var settings []IntegrationSettings
+	for rows.Next() {
+		var setting IntegrationSettings
+		var customSettingsData []byte
+		var lastFetchTime sql.NullTime
+
+		err := rows.Scan(
+			&setting.ID,
+			&setting.ServiceID,
+			&setting.FetchInterval,
+			&setting.Enabled,
+			&customSettingsData,
+			&lastFetchTime,
+			&setting.LastFetchStatus,
+			&setting.LastFetchError,
+			&setting.CreatedAt,
+			&setting.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan integration settings: %w", err)
+		}
+
+		setting.CustomSettings = customSettingsData
+		if lastFetchTime.Valid {
+			setting.LastFetchTime = &lastFetchTime.Time
+		}
+
+		settings = append(settings, setting)
+	}
+
+	return settings, nil
+}

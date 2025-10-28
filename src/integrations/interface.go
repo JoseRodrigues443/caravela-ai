@@ -14,6 +14,11 @@ type Integration interface {
 	SetDryRun(dryRun bool)        // Set dry run mode for testing
 	GetSchema() IntegrationSchema // Get the configuration schema for this integration
 
+	// Settings and configuration methods
+	GetDefaultSettings() IntegrationSettings                // Get default settings including fetch interval
+	GetSettingsSchema() IntegrationSettingsSchema           // Get schema for configurable settings
+	ValidateSettings(settings map[string]interface{}) error // Validate custom settings
+
 	// Data collection methods
 	GetUsers(ctx context.Context) ([]GenericUser, error)
 	GetIssues(ctx context.Context) ([]GenericIssue, error)
@@ -220,4 +225,40 @@ type FieldValidation struct {
 	MaxLength    int    `json:"maxLength,omitempty"`
 	Pattern      string `json:"pattern,omitempty"`
 	ErrorMessage string `json:"errorMessage,omitempty"`
+}
+
+// IntegrationSettings represents the configurable settings for an integration
+type IntegrationSettings struct {
+	FetchInterval   string                 `json:"fetchInterval"`             // e.g., "2h", "1h", "30m", "1d"
+	Enabled         bool                   `json:"enabled"`                   // Whether automatic fetching is enabled
+	CustomSettings  map[string]interface{} `json:"customSettings"`            // Integration-specific settings
+	LastFetchTime   *string                `json:"lastFetchTime,omitempty"`   // ISO timestamp of last fetch
+	LastFetchStatus string                 `json:"lastFetchStatus,omitempty"` // "success", "error", "running"
+	LastFetchError  string                 `json:"lastFetchError,omitempty"`  // Error message if last fetch failed
+}
+
+// IntegrationSettingsSchema defines the schema for configurable integration settings
+type IntegrationSettingsSchema struct {
+	DefaultFetchInterval string                     `json:"defaultFetchInterval"` // Default interval for this integration type
+	FetchIntervalOptions []FetchIntervalOption      `json:"fetchIntervalOptions"` // Available fetch interval options
+	CustomFields         []IntegrationSettingsField `json:"customFields"`         // Integration-specific configuration fields
+}
+
+// FetchIntervalOption represents available fetch interval choices
+type FetchIntervalOption struct {
+	Value string `json:"value"` // e.g., "30m", "1h", "2h", "6h", "12h", "24h"
+	Label string `json:"label"` // e.g., "Every 30 minutes", "Every hour", "Every 2 hours"
+}
+
+// IntegrationSettingsField represents a configurable setting field for an integration
+type IntegrationSettingsField struct {
+	Name        string           `json:"name"`
+	Label       string           `json:"label"`
+	Type        string           `json:"type"` // "text", "password", "url", "email", "number", "boolean", "select", "multiselect"
+	Required    bool             `json:"required"`
+	Description string           `json:"description,omitempty"`
+	Placeholder string           `json:"placeholder,omitempty"`
+	Default     interface{}      `json:"default,omitempty"`
+	Options     []FieldOption    `json:"options,omitempty"` // For select/multiselect fields
+	Validation  *FieldValidation `json:"validation,omitempty"`
 }

@@ -6,6 +6,7 @@ import { apiClient, GenericNotification, AISuggestion, Service } from './api/cli
 import { IntegrationSelector } from './components/IntegrationSelector';
 import { IntegrationsList } from './components/IntegrationsList';
 import { AISettings } from './components/AISettings';
+import { NotificationProvider, useNotifications } from './context/NotificationContext';
 
 // Extend Window interface for Tauri
 declare global {
@@ -17,7 +18,7 @@ declare global {
 // Check if we're in Tauri environment
 const isTauri = globalThis.window?.__TAURI__ !== undefined;
 
-function App() {
+function AppContent() {
   const [activeTab, setActiveTab] = useState('home');
   const [recentNotifications, setRecentNotifications] = useState<GenericNotification[]>([]);
   const [aiSuggestion, setAiSuggestion] = useState<AISuggestion | null>(null);
@@ -26,15 +27,15 @@ function App() {
   const [integrationRefreshTrigger, setIntegrationRefreshTrigger] = useState(0);
   const [settingsTab, setSettingsTab] = useState('app');
   
+  const { connectionStatus, notificationPermission, requestNotificationPermission } = useNotifications();
+  
   useTheme(); // Keep this for theme application
   const { 
     settings, 
     loading: settingsLoading,
     toggleDarkMode,
     toggleAlwaysOnTop, 
-    toggleAutoStart, 
-    toggleNotifications,
-    sendTestNotification 
+    toggleAutoStart
   } = useSettings();
 
   // Debug logging
@@ -134,44 +135,56 @@ function App() {
           />
           <span className="font-semibold text-gradient">Caravela AI</span>
         </div>
-        <div className="flex space-x-1 window-controls">
-          <button 
-            className="w-3 h-3 bg-red-500 rounded-full hover:bg-red-600 transition-colors"
-            onClick={async () => {
-              if (isTauri) {
-                const { invoke } = await import('@tauri-apps/api/core');
-                invoke('hide_window');
-              } else {
-                globalThis.window.close();
-              }
-            }}
-            title="Close"
-          ></button>
-          <button 
-            className="w-3 h-3 bg-yellow-500 rounded-full hover:bg-yellow-600 transition-colors"
-            onClick={async () => {
-              if (isTauri) {
-                const { invoke } = await import('@tauri-apps/api/core');
-                invoke('minimize_window');
-              } else {
-                globalThis.window.blur();
-              }
-            }}
-            title="Minimize"
-          ></button>
-          <button 
-            className="w-3 h-3 bg-green-500 rounded-full hover:bg-green-600 transition-colors"
-            onClick={async () => {
-              if (isTauri) {
-                const { invoke } = await import('@tauri-apps/api/core');
-                invoke('center_window');
-              } else {
-                // Browser fallback - could center the window if possible
-                console.log('Center window not available in browser');
-              }
-            }}
-            title="Center Window"
-          ></button>
+        <div className="flex items-center space-x-2">
+          {/* Connection Status */}
+          <div 
+            className={`w-2 h-2 rounded-full ${
+              connectionStatus === 'connected' ? 'bg-green-500' : 
+              connectionStatus === 'connecting' ? 'bg-yellow-500' : 'bg-red-500'
+            }`} 
+            title={`Connection ${connectionStatus}`}
+          />
+          
+          <div className="flex space-x-1 window-controls">
+            <button 
+              className="w-3 h-3 bg-red-500 rounded-full hover:bg-red-600 transition-colors"
+              onClick={async () => {
+                if (isTauri) {
+                  const { invoke } = await import('@tauri-apps/api/core');
+                  invoke('hide_window');
+                } else {
+                  globalThis.window.close();
+                }
+              }}
+              title="Close"
+            ></button>
+            <button 
+              className="w-3 h-3 bg-yellow-500 rounded-full hover:bg-yellow-600 transition-colors"
+              onClick={async () => {
+                if (isTauri) {
+                  const { invoke } = await import('@tauri-apps/api/core');
+                  invoke('minimize_window');
+                } else {
+                  // Browser doesn't support minimizing
+                  console.log('Minimize window not available in browser');
+                }
+              }}
+              title="Minimize"
+            ></button>
+            <button 
+              className="w-3 h-3 bg-green-500 rounded-full hover:bg-green-600 transition-colors"
+              onClick={async () => {
+                if (isTauri) {
+                  const { invoke } = await import('@tauri-apps/api/core');
+                  invoke('center_window');
+                } else {
+                  // Browser fallback - could center the window if possible
+                  console.log('Center window not available in browser');
+                }
+              }}
+              title="Center Window"
+            ></button>
+          </div>
         </div>
       </div>
 
@@ -226,7 +239,6 @@ function App() {
       <div className="flex-1 overflow-y-auto">
         {activeTab === 'home' && (
           <div className="p-4 space-y-4">
-            
             <div className="glass border-caravela-teal/30 rounded-lg p-4">
               <div className="flex items-center space-x-3">
                 <svg viewBox={icons.AI.viewBox} fill="currentColor" className="w-10 h-10 rounded-lg text-caravela-teal">
@@ -479,28 +491,37 @@ function App() {
 
                       <div className="flex items-center justify-between">
                         <div>
-                          <div className="text-sm font-medium text-foreground">Notifications</div>
-                          <div className="text-xs text-muted-foreground">Show desktop notifications for events</div>
+                          <div className="text-sm font-medium text-foreground">OS Notifications</div>
+                          <div className="text-xs text-muted-foreground">
+                            {notificationPermission === 'granted' ? 'Permissions granted' : 
+                             notificationPermission === 'denied' ? 'Permissions denied' : 'Permission not requested'}
+                          </div>
                         </div>
-                        <button 
-                          className={`w-11 h-6 rounded-full relative transition-colors ${
-                            settings.notifications ? 'bg-caravela-teal' : 'bg-muted'
-                          }`}
-                          onClick={toggleNotifications}
-                        >
-                          <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
-                            settings.notifications ? 'right-1' : 'left-1'
-                          }`}></div>
-                        </button>
+                        {notificationPermission !== 'granted' && (
+                          <button 
+                            className="px-3 py-1 text-xs bg-caravela-teal text-white rounded hover:bg-caravela-teal/80 transition-colors"
+                            onClick={requestNotificationPermission}
+                          >
+                            Enable
+                          </button>
+                        )}
+                        {notificationPermission === 'granted' && (
+                          <div className="w-2 h-2 bg-green-500 rounded-full" />
+                        )}
                       </div>
 
-                      {settings.notifications && (
+                      {notificationPermission === 'granted' && (
                         <div className="pt-2">
                           <button 
                             className="w-full p-2 text-xs text-caravela-teal hover:text-caravela-teal/80 transition-colors"
-                            onClick={sendTestNotification}
+                            onClick={() => {
+                              new Notification('Caravela AI Test', {
+                                body: 'This is a test notification from Caravela AI',
+                                icon: '/caravela-logo.png',
+                              });
+                            }}
                           >
-                            Test Notification
+                            Test OS Notification
                           </button>
                         </div>
                       )}
@@ -526,7 +547,16 @@ function App() {
           onSuccess={handleIntegrationSuccess}
         />
       )}
+
     </div>
+  );
+}
+
+function App() {
+  return (
+    <NotificationProvider>
+      <AppContent />
+    </NotificationProvider>
   );
 }
 

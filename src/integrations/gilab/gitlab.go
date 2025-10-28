@@ -884,6 +884,66 @@ func (g *GitLabIntegration) GetSchema() integrations.IntegrationSchema {
 	}
 }
 
+// GetDefaultSettings returns default settings for GitLab integration
+func (g *GitLabIntegration) GetDefaultSettings() integrations.IntegrationSettings {
+	return integrations.IntegrationSettings{
+		FetchInterval:  "2h", // GitLab changes less frequently than GitHub
+		Enabled:        true,
+		CustomSettings: make(map[string]interface{}),
+	}
+}
+
+// GetSettingsSchema returns the schema for GitLab-specific settings
+func (g *GitLabIntegration) GetSettingsSchema() integrations.IntegrationSettingsSchema {
+	return integrations.IntegrationSettingsSchema{
+		DefaultFetchInterval: "2h",
+		FetchIntervalOptions: []integrations.FetchIntervalOption{
+			{Value: "30m", Label: "Every 30 minutes"},
+			{Value: "1h", Label: "Every hour"},
+			{Value: "2h", Label: "Every 2 hours"},
+			{Value: "4h", Label: "Every 4 hours"},
+			{Value: "8h", Label: "Every 8 hours"},
+			{Value: "12h", Label: "Every 12 hours"},
+			{Value: "24h", Label: "Daily"},
+		},
+		CustomFields: []integrations.IntegrationSettingsField{
+			{
+				Name:        "includeInternalProjects",
+				Label:       "Include Internal Projects",
+				Type:        "boolean",
+				Required:    false,
+				Description: "Include internal projects in data fetching",
+				Default:     true,
+			},
+			{
+				Name:        "fetchPipelineData",
+				Label:       "Fetch Pipeline Data",
+				Type:        "boolean",
+				Required:    false,
+				Description: "Include CI/CD pipeline information",
+				Default:     false,
+			},
+		},
+	}
+}
+
+// ValidateSettings validates GitLab-specific settings
+func (g *GitLabIntegration) ValidateSettings(settings map[string]interface{}) error {
+	if includeInternal, ok := settings["includeInternalProjects"]; ok {
+		if _, isBool := includeInternal.(bool); !isBool {
+			return errors.New("includeInternalProjects must be a boolean")
+		}
+	}
+
+	if fetchPipelines, ok := settings["fetchPipelineData"]; ok {
+		if _, isBool := fetchPipelines.(bool); !isBool {
+			return errors.New("fetchPipelineData must be a boolean")
+		}
+	}
+
+	return nil
+}
+
 // NewGitLabIntegration creates a new GitLab integration instance
 func NewGitLabIntegration(name string) *GitLabIntegration {
 	return &GitLabIntegration{

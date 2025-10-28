@@ -205,6 +205,74 @@ func (g *GitHubIntegration) GetSchema() integrations.IntegrationSchema {
 	}
 }
 
+// GetDefaultSettings returns default settings for GitHub integration
+func (g *GitHubIntegration) GetDefaultSettings() integrations.IntegrationSettings {
+	return integrations.IntegrationSettings{
+		FetchInterval:  "1h", // GitHub changes frequently, so check every hour
+		Enabled:        true,
+		CustomSettings: make(map[string]interface{}),
+	}
+}
+
+// GetSettingsSchema returns the schema for GitHub-specific settings
+func (g *GitHubIntegration) GetSettingsSchema() integrations.IntegrationSettingsSchema {
+	return integrations.IntegrationSettingsSchema{
+		DefaultFetchInterval: "1h",
+		FetchIntervalOptions: []integrations.FetchIntervalOption{
+			{Value: "15m", Label: "Every 15 minutes"},
+			{Value: "30m", Label: "Every 30 minutes"},
+			{Value: "1h", Label: "Every hour"},
+			{Value: "2h", Label: "Every 2 hours"},
+			{Value: "6h", Label: "Every 6 hours"},
+			{Value: "12h", Label: "Every 12 hours"},
+			{Value: "24h", Label: "Daily"},
+		},
+		CustomFields: []integrations.IntegrationSettingsField{
+			{
+				Name:        "includePublicRepos",
+				Label:       "Include Public Repositories",
+				Type:        "boolean",
+				Required:    false,
+				Description: "Include public repositories in data fetching",
+				Default:     true,
+			},
+			{
+				Name:        "maxIssuesPerRepo",
+				Label:       "Max Issues Per Repository",
+				Type:        "number",
+				Required:    false,
+				Description: "Maximum number of issues to fetch per repository",
+				Default:     100,
+				Validation: &integrations.FieldValidation{
+					MinLength: 1,
+					MaxLength: 1000,
+				},
+			},
+		},
+	}
+}
+
+// ValidateSettings validates GitHub-specific settings
+func (g *GitHubIntegration) ValidateSettings(settings map[string]interface{}) error {
+	if includePublic, ok := settings["includePublicRepos"]; ok {
+		if _, isBool := includePublic.(bool); !isBool {
+			return errors.New("includePublicRepos must be a boolean")
+		}
+	}
+
+	if maxIssues, ok := settings["maxIssuesPerRepo"]; ok {
+		if num, isFloat := maxIssues.(float64); isFloat {
+			if num < 1 || num > 1000 {
+				return errors.New("maxIssuesPerRepo must be between 1 and 1000")
+			}
+		} else {
+			return errors.New("maxIssuesPerRepo must be a number")
+		}
+	}
+
+	return nil
+}
+
 // SetDryRun sets the dry run mode for the integration
 func (g *GitHubIntegration) SetDryRun(dryRun bool) {
 	g.dryRun = dryRun

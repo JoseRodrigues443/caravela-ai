@@ -79,6 +79,47 @@ type AISettings struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// IntegrationSettings represents the settings for an integration instance
+type IntegrationSettings struct {
+	ID              int64      `json:"id"`
+	ServiceID       int64      `json:"service_id"`                  // References the service instance
+	FetchInterval   string     `json:"fetch_interval"`              // e.g., "2h", "1h", "30m", "1d"
+	Enabled         bool       `json:"enabled"`                     // Whether automatic fetching is enabled
+	CustomSettings  []byte     `json:"custom_settings"`             // JSON encoded integration-specific settings
+	LastFetchTime   *time.Time `json:"last_fetch_time,omitempty"`   // Timestamp of last fetch
+	LastFetchStatus string     `json:"last_fetch_status,omitempty"` // "success", "error", "running"
+	LastFetchError  string     `json:"last_fetch_error,omitempty"`  // Error message if last fetch failed
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// IntegrationCustomSettings represents the custom settings for an integration
+type IntegrationCustomSettings struct {
+	Settings map[string]interface{} `json:"settings"`
+}
+
+// GetCustomSettings decodes the integration custom settings
+func (is *IntegrationSettings) GetCustomSettings() (*IntegrationCustomSettings, error) {
+	var settings IntegrationCustomSettings
+	if len(is.CustomSettings) == 0 {
+		return &IntegrationCustomSettings{Settings: make(map[string]interface{})}, nil
+	}
+	if err := json.Unmarshal(is.CustomSettings, &settings); err != nil {
+		return nil, err
+	}
+	return &settings, nil
+}
+
+// SetCustomSettings encodes and sets the integration custom settings
+func (is *IntegrationSettings) SetCustomSettings(settings *IntegrationCustomSettings) error {
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	is.CustomSettings = data
+	return nil
+}
+
 // DataStore defines the interface for database operations
 type DataStore interface {
 	// User operations
@@ -107,4 +148,12 @@ type DataStore interface {
 	GetAISettings() (*AISettings, error)
 	CreateAISettings(settings *AISettings) error
 	UpdateAISettings(settings *AISettings) error
+
+	// Integration Settings operations
+	GetIntegrationSettings(serviceID int64) (*IntegrationSettings, error)
+	GetAllIntegrationSettings() ([]IntegrationSettings, error)
+	CreateIntegrationSettings(settings *IntegrationSettings) error
+	UpdateIntegrationSettings(settings *IntegrationSettings) error
+	DeleteIntegrationSettings(serviceID int64) error
+	GetIntegrationSettingsForScheduling() ([]IntegrationSettings, error) // Get all enabled settings that need scheduling
 }

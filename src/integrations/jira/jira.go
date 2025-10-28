@@ -866,6 +866,50 @@ func (j *JiraIntegration) GetChannels(ctx context.Context) ([]integrations.Gener
 	return []integrations.GenericChannel{}, nil
 }
 
+// GetDefaultSettings returns default settings for Jira integration
+func (j *JiraIntegration) GetDefaultSettings() integrations.IntegrationSettings {
+	return integrations.IntegrationSettings{
+		FetchInterval:  "4h", // Jira updates less frequently
+		Enabled:        true,
+		CustomSettings: make(map[string]interface{}),
+	}
+}
+
+// GetSettingsSchema returns the schema for Jira-specific settings
+func (j *JiraIntegration) GetSettingsSchema() integrations.IntegrationSettingsSchema {
+	return integrations.IntegrationSettingsSchema{
+		DefaultFetchInterval: "4h",
+		FetchIntervalOptions: []integrations.FetchIntervalOption{
+			{Value: "1h", Label: "Every hour"},
+			{Value: "2h", Label: "Every 2 hours"},
+			{Value: "4h", Label: "Every 4 hours"},
+			{Value: "8h", Label: "Every 8 hours"},
+			{Value: "12h", Label: "Every 12 hours"},
+			{Value: "24h", Label: "Daily"},
+		},
+		CustomFields: []integrations.IntegrationSettingsField{
+			{
+				Name:        "includeSubtasks",
+				Label:       "Include Subtasks",
+				Type:        "boolean",
+				Required:    false,
+				Description: "Include subtasks in issue fetching",
+				Default:     true,
+			},
+		},
+	}
+}
+
+// ValidateSettings validates Jira-specific settings
+func (j *JiraIntegration) ValidateSettings(settings map[string]interface{}) error {
+	if includeSubtasks, ok := settings["includeSubtasks"]; ok {
+		if _, isBool := includeSubtasks.(bool); !isBool {
+			return errors.New("includeSubtasks must be a boolean")
+		}
+	}
+	return nil
+}
+
 func init() {
 	// Register this integration with the registry
 	integrations.RegisterIntegration("jira", &JiraIntegration{})
