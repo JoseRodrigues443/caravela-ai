@@ -12,6 +12,9 @@ GO      := go
 GOFLAGS :=
 BINARY  := caravela-ai
 
+# Ollama settings
+DEFAULT_OLLAMA_MODEL := llama3.2:3b
+
 # Build configurations
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
@@ -118,7 +121,7 @@ ollama-install:
 		echo "✅ Ollama is already installed"; \
 	fi
 
-# Start Ollama server
+# Start Ollama server and ensure default model is available
 ollama-start:
 	@echo "🤖 Starting Ollama server..."
 	@if ! pgrep -f "ollama serve" >/dev/null 2>&1; then \
@@ -134,6 +137,18 @@ ollama-start:
 		fi; \
 	else \
 		echo "✅ Ollama server is already running"; \
+	fi
+	@echo ""
+	@echo "🔍 Checking for required model: $(DEFAULT_OLLAMA_MODEL)"
+	@if command -v ollama >/dev/null 2>&1; then \
+		if ! ollama list | grep -q "$(DEFAULT_OLLAMA_MODEL)"; then \
+			echo "📥 Model $(DEFAULT_OLLAMA_MODEL) not found. Pulling model..."; \
+			echo "⏳ This may take a few minutes (downloading ~2GB)..."; \
+			ollama pull $(DEFAULT_OLLAMA_MODEL); \
+			echo "✅ Model $(DEFAULT_OLLAMA_MODEL) is now available"; \
+		else \
+			echo "✅ Model $(DEFAULT_OLLAMA_MODEL) is already available"; \
+		fi; \
 	fi
 
 # Stop Ollama server
@@ -151,7 +166,7 @@ ollama-health:
 			echo "📋 Available models:"; \
 			ollama list || echo "No models installed"; \
 			echo ""; \
-			echo "💡 To install the default model, run: ollama pull llama3.2:3b"; \
+			echo "💡 To install the default model, run: ollama pull $(DEFAULT_OLLAMA_MODEL)"; \
 		else \
 			echo "❌ Ollama server is not responding"; \
 			echo "💡 Start it with: make ollama-start"; \
@@ -234,8 +249,24 @@ start: build ollama-start
 # Stop all running processes
 stop: ollama-stop
 	@echo "🛑 Stopping all Caravela AI processes..."
-	@pkill -f "$(BINARY) serve" || true
-	@pkill -f "tauri dev" || true
+	@# Stop backend processes by pattern
+	@pkill -9 -f "air -c .air.toml" 2>/dev/null || true
+	@pkill -9 -f "go run main.go serve" 2>/dev/null || true
+	@pkill -9 -f "$(BINARY) serve" 2>/dev/null || true
+	@pkill -9 -f "caravela-ai serve" 2>/dev/null || true
+	@pkill -9 -f "bin/caravela-ai" 2>/dev/null || true
+	@# Stop any process listening on port 8765 (API server)
+	@lsof -ti:8765 | xargs kill -9 2>/dev/null || true
+	@# Stop frontend processes
+	@pkill -9 -f "npm run dev" 2>/dev/null || true
+	@pkill -9 -f "npm run tauri dev" 2>/dev/null || true
+	@pkill -9 -f "tauri dev" 2>/dev/null || true
+	@pkill -9 -f "vite.*src/ui" 2>/dev/null || true
+	@pkill -9 -f "node.*vite" 2>/dev/null || true
+	@# Stop any remaining Vite dev server (usually port 5173 or 1420)
+	@lsof -ti:5173 | xargs kill -9 2>/dev/null || true
+	@lsof -ti:1420 | xargs kill -9 2>/dev/null || true
+	@sleep 1
 	@echo "✅ All processes stopped"
 
 # Database operations
