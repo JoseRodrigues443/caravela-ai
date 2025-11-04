@@ -210,10 +210,10 @@ func (s *Store) StorePullRequest(pr *integrations.GenericPullRequest) error {
 	query := `
 		INSERT INTO pull_requests (
 			id, title, description, status, author_id, source, source_branch,
-			target_branch, merge_status, pipeline_state, url, metadata,
+			target_branch, merge_status, pipeline_state, url, diff, metadata,
 			created_at, updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			title = excluded.title,
 			description = excluded.description,
@@ -223,6 +223,7 @@ func (s *Store) StorePullRequest(pr *integrations.GenericPullRequest) error {
 			merge_status = excluded.merge_status,
 			pipeline_state = excluded.pipeline_state,
 			url = excluded.url,
+			diff = excluded.diff,
 			metadata = excluded.metadata,
 			updated_at = excluded.updated_at`
 
@@ -233,6 +234,12 @@ func (s *Store) StorePullRequest(pr *integrations.GenericPullRequest) error {
 	if pr.Author != nil {
 		authorID.String = pr.Author.ID
 		authorID.Valid = true
+	}
+
+	var diff sql.NullString
+	if pr.Diff != "" {
+		diff.String = pr.Diff
+		diff.Valid = true
 	}
 
 	_, err = s.db.Exec(query,
@@ -247,6 +254,7 @@ func (s *Store) StorePullRequest(pr *integrations.GenericPullRequest) error {
 		pr.MergeStatus,
 		pr.PipelineState,
 		pr.URL,
+		diff,
 		metadata,
 		createdAt,
 		updatedAt,

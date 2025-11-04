@@ -119,6 +119,8 @@ export const IntegrationSettingsModal: React.FC<IntegrationSettingsProps> = ({ s
       await apiClient.triggerFetch(service.id);
       // Refresh settings to get updated last fetch time
       await fetchSettings();
+      // Close the modal after successful fetch
+      onClose();
     } catch (err: any) {
       console.error('Failed to trigger fetch:', err);
       setError(err.message || 'Failed to trigger fetch');

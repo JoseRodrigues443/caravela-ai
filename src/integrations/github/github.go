@@ -4,8 +4,10 @@ import (
 	"caravela-ai/src/integrations"
 	fakergenerator "caravela-ai/src/integrations/faker"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -648,7 +650,7 @@ func (g *GitHubIntegration) GetPullRequestComments(ctx context.Context, prNumber
 	return comments, nil
 }
 
-// GetPullRequestDiff fetches the diff for a PR
+// GetPullRequestDiff fetches the diff for a PR (returns file-level info)
 func (g *GitHubIntegration) GetPullRequestDiff(ctx context.Context, prNumber int, repo string) ([]Diff, error) {
 	if err := g.Validate(); err != nil {
 		return nil, err
@@ -717,6 +719,51 @@ func (g *GitHubIntegration) GetPullRequestDiff(ctx context.Context, prNumber int
 	}
 
 	return diffs, nil
+}
+
+// GetPullRequestDiffPatch fetches the full diff patch for a PR using REST API
+func (g *GitHubIntegration) GetPullRequestDiffPatch(ctx context.Context, prNumber int, repo string) (string, error) {
+	if err := g.Validate(); err != nil {
+		return "", err
+	}
+
+	// Parse the owner and repo name
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return "", fmt.Errorf("invalid repository format: %s", repo)
+	}
+	owner, repoName := parts[0], parts[1]
+
+	// GitHub REST API endpoint for PR diff
+	// Format: GET /repos/:owner/:repo/pulls/:number with Accept header or GET /repos/:owner/:repo/pulls/:number.diff
+	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/pulls/%d.diff", owner, repoName, prNumber)
+
+	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+g.Token)
+	req.Header.Set("Accept", "application/vnd.github.v3.diff")
+
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("failed to make request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitHub API returned status %d", resp.StatusCode)
+	}
+
+	// Read the diff directly from the response body
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	return string(bodyBytes), nil
 }
 
 // GetPipelineStatus fetches the status of CI/CD pipelines for a PR
@@ -1130,7 +1177,18 @@ func (g *GitHubIntegration) GetPullRequests(ctx context.Context) ([]integrations
 
 	result := make([]integrations.GenericPullRequest, len(prs))
 	for i, pr := range prs {
-		result[i] = g.ToGenericPullRequest(pr)
+		genericPR := g.ToGenericPullRequest(pr)
+
+		// Fetch and include the diff for the PR
+		if pr.Number > 0 && pr.Repository != "" {
+			diff, err := g.GetPullRequestDiffPatch(ctx, pr.Number, pr.Repository)
+			if err == nil {
+				genericPR.Diff = diff
+			}
+			// Continue even if diff fetch fails - we still want to return the PR
+		}
+
+		result[i] = genericPR
 	}
 	return result, nil
 }
@@ -1208,6 +1266,496 @@ func getFakeMessages(count int, source string) []integrations.GenericMessage {
 
 func getFakeChannels(count int, source string) []integrations.GenericChannel {
 	return fakergenerator.GenerateFakeChannels(count, source)
+}
+
+// GetActions returns the list of actions supported by GitHub integration
+func (g *GitHubIntegration) GetActions() []integrations.IntegrationAction {
+	return []integrations.IntegrationAction{
+		{
+			ID:          "create_issue",
+			Name:        "Create Issue",
+			Description: "Create a new GitHub issue in a repository",
+			Category:    "create",
+			EntityTypes: []string{"GenericNotification", "GenericMessage"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "repository",
+					Label:       "Repository",
+					Type:        "text",
+					Required:    true,
+					Description: "Repository in format 'owner/repo'",
+					Placeholder: "owner/repository-name",
+				},
+				{
+					Name:        "title",
+					Label:       "Title",
+					Type:        "text",
+					Required:    true,
+					Description: "Issue title",
+				},
+				{
+					Name:        "body",
+					Label:       "Body",
+					Type:        "textarea",
+					Required:    false,
+					Description: "Issue description/body",
+				},
+				{
+					Name:        "labels",
+					Label:       "Labels",
+					Type:        "multiselect",
+					Required:    false,
+					Description: "Labels to attach to the issue",
+				},
+			},
+		},
+		{
+			ID:          "comment_on_issue",
+			Name:        "Comment on Issue",
+			Description: "Add a comment to an existing GitHub issue",
+			Category:    "update",
+			EntityTypes: []string{"GenericIssue", "GenericNotification"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "repository",
+					Label:       "Repository",
+					Type:        "text",
+					Required:    true,
+					Description: "Repository in format 'owner/repo'",
+					Placeholder: "owner/repository-name",
+				},
+				{
+					Name:        "issue_number",
+					Label:       "Issue Number",
+					Type:        "number",
+					Required:    true,
+					Description: "Issue number",
+				},
+				{
+					Name:        "body",
+					Label:       "Comment Body",
+					Type:        "textarea",
+					Required:    true,
+					Description: "Comment content",
+				},
+			},
+		},
+		{
+			ID:          "comment_on_pr",
+			Name:        "Comment on Pull Request",
+			Description: "Add a comment to an existing pull request",
+			Category:    "update",
+			EntityTypes: []string{"GenericPullRequest", "GenericNotification"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "repository",
+					Label:       "Repository",
+					Type:        "text",
+					Required:    true,
+					Description: "Repository in format 'owner/repo'",
+					Placeholder: "owner/repository-name",
+				},
+				{
+					Name:        "pr_number",
+					Label:       "Pull Request Number",
+					Type:        "number",
+					Required:    true,
+					Description: "Pull request number",
+				},
+				{
+					Name:        "body",
+					Label:       "Comment Body",
+					Type:        "textarea",
+					Required:    true,
+					Description: "Comment content",
+				},
+			},
+		},
+		{
+			ID:          "update_issue_labels",
+			Name:        "Update Issue Labels",
+			Description: "Update labels on a GitHub issue",
+			Category:    "update",
+			EntityTypes: []string{"GenericIssue"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "repository",
+					Label:       "Repository",
+					Type:        "text",
+					Required:    true,
+					Description: "Repository in format 'owner/repo'",
+					Placeholder: "owner/repository-name",
+				},
+				{
+					Name:        "issue_number",
+					Label:       "Issue Number",
+					Type:        "number",
+					Required:    true,
+					Description: "Issue number",
+				},
+				{
+					Name:        "labels",
+					Label:       "Labels",
+					Type:        "multiselect",
+					Required:    true,
+					Description: "Labels to set on the issue",
+				},
+			},
+		},
+	}
+}
+
+// ExecuteAction executes an action for GitHub integration
+func (g *GitHubIntegration) ExecuteAction(ctx context.Context, actionID string, params map[string]interface{}) (*integrations.ActionResult, error) {
+	if err := g.Validate(); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Integration not validated: %v", err),
+		}, nil
+	}
+
+	if g.dryRun {
+		return &integrations.ActionResult{
+			Success: true,
+			Message: fmt.Sprintf("[DRY RUN] Would execute action '%s'", actionID),
+			Data:    map[string]interface{}{"action": actionID, "params": params},
+		}, nil
+	}
+
+	switch actionID {
+	case "create_issue":
+		return g.createIssue(ctx, params)
+	case "comment_on_issue":
+		return g.commentOnIssue(ctx, params)
+	case "comment_on_pr":
+		return g.commentOnPR(ctx, params)
+	case "update_issue_labels":
+		return g.updateIssueLabels(ctx, params)
+	default:
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Unknown action: %s", actionID),
+		}, nil
+	}
+}
+
+// createIssue creates a new GitHub issue
+func (g *GitHubIntegration) createIssue(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	repo, _ := params["repository"].(string)
+	title, _ := params["title"].(string)
+	body, _ := params["body"].(string)
+
+	if repo == "" || title == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository and title are required",
+		}, nil
+	}
+
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository must be in format 'owner/repo'",
+		}, nil
+	}
+
+	type IssueRequest struct {
+		Title  string   `json:"title"`
+		Body   string   `json:"body,omitempty"`
+		Labels []string `json:"labels,omitempty"`
+	}
+
+	reqBody := IssueRequest{Title: title, Body: body}
+	if labels, ok := params["labels"].([]string); ok {
+		reqBody.Labels = labels
+	}
+
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues", parts[0], parts[1])
+	jsonBody, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("Authorization", "Bearer "+g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/vnd.github.v3+json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitHub API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	var issueResponse struct {
+		ID     int    `json:"id"`
+		Number int    `json:"number"`
+		URL    string `json:"html_url"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&issueResponse); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to decode response: %v", err),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success:   true,
+		Message:   fmt.Sprintf("Issue #%d created successfully", issueResponse.Number),
+		EntityID:  fmt.Sprintf("%d", issueResponse.ID),
+		EntityURL: issueResponse.URL,
+		Data: map[string]interface{}{
+			"number": issueResponse.Number,
+			"id":     issueResponse.ID,
+		},
+	}, nil
+}
+
+// commentOnIssue adds a comment to a GitHub issue
+func (g *GitHubIntegration) commentOnIssue(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	repo, _ := params["repository"].(string)
+	issueNum, ok := params["issue_number"].(float64)
+	if !ok {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "issue_number must be a number",
+		}, nil
+	}
+	body, _ := params["body"].(string)
+
+	if repo == "" || body == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository and body are required",
+		}, nil
+	}
+
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository must be in format 'owner/repo'",
+		}, nil
+	}
+
+	type CommentRequest struct {
+		Body string `json:"body"`
+	}
+
+	reqBody := CommentRequest{Body: body}
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/%.0f/comments", parts[0], parts[1], issueNum)
+	jsonBody, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("Authorization", "Bearer "+g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/vnd.github.v3+json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitHub API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	var commentResponse struct {
+		ID  int    `json:"id"`
+		URL string `json:"html_url"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&commentResponse); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to decode response: %v", err),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success:   true,
+		Message:   "Comment added successfully",
+		EntityID:  fmt.Sprintf("%d", commentResponse.ID),
+		EntityURL: commentResponse.URL,
+	}, nil
+}
+
+// commentOnPR adds a comment to a GitHub pull request
+func (g *GitHubIntegration) commentOnPR(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	repo, _ := params["repository"].(string)
+	prNum, ok := params["pr_number"].(float64)
+	if !ok {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "pr_number must be a number",
+		}, nil
+	}
+	body, _ := params["body"].(string)
+
+	if repo == "" || body == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository and body are required",
+		}, nil
+	}
+
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository must be in format 'owner/repo'",
+		}, nil
+	}
+
+	type CommentRequest struct {
+		Body string `json:"body"`
+	}
+
+	reqBody := CommentRequest{Body: body}
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/pulls/%.0f/comments", parts[0], parts[1], prNum)
+	jsonBody, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("Authorization", "Bearer "+g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/vnd.github.v3+json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitHub API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	var commentResponse struct {
+		ID  int    `json:"id"`
+		URL string `json:"html_url"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&commentResponse); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to decode response: %v", err),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success:   true,
+		Message:   "Comment added to PR successfully",
+		EntityID:  fmt.Sprintf("%d", commentResponse.ID),
+		EntityURL: commentResponse.URL,
+	}, nil
+}
+
+// updateIssueLabels updates labels on a GitHub issue
+func (g *GitHubIntegration) updateIssueLabels(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	repo, _ := params["repository"].(string)
+	issueNum, ok := params["issue_number"].(float64)
+	if !ok {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "issue_number must be a number",
+		}, nil
+	}
+	labels, _ := params["labels"].([]string)
+
+	if repo == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository is required",
+		}, nil
+	}
+
+	parts := strings.Split(repo, "/")
+	if len(parts) != 2 {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "repository must be in format 'owner/repo'",
+		}, nil
+	}
+
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/issues/%.0f/labels", parts[0], parts[1], issueNum)
+	jsonBody, _ := json.Marshal(labels)
+	httpReq, err := http.NewRequestWithContext(ctx, "PUT", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("Authorization", "Bearer "+g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/vnd.github.v3+json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitHub API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success: true,
+		Message: "Issue labels updated successfully",
+	}, nil
 }
 
 func init() {

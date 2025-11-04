@@ -1954,14 +1954,144 @@ func (s *SlackIntegration) ValidateSettings(settings map[string]interface{}) err
 			return errors.New("includeDirectMessages must be a boolean")
 		}
 	}
-	
+
 	if includePrivate, ok := settings["includePrivateChannels"]; ok {
 		if _, isBool := includePrivate.(bool); !isBool {
 			return errors.New("includePrivateChannels must be a boolean")
 		}
 	}
-	
+
 	return nil
+}
+
+// GetActions returns the list of actions supported by Slack integration
+func (s *SlackIntegration) GetActions() []integrations.IntegrationAction {
+	return []integrations.IntegrationAction{
+		{
+			ID:          "send_message",
+			Name:        "Send Message",
+			Description: "Send a message to a Slack channel",
+			Category:    "notify",
+			EntityTypes: []string{"GenericMessage", "GenericNotification"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "channel",
+					Label:       "Channel",
+					Type:        "text",
+					Required:    true,
+					Description: "Channel ID or name (e.g., #general, C1234567890)",
+				},
+				{
+					Name:        "text",
+					Label:       "Message Text",
+					Type:        "textarea",
+					Required:    true,
+					Description: "Message content",
+				},
+			},
+		},
+		{
+			ID:          "post_to_channel",
+			Name:        "Post to Channel",
+			Description: "Post a formatted message to a Slack channel",
+			Category:    "notify",
+			EntityTypes: []string{"GenericMessage", "GenericNotification"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "channel",
+					Label:       "Channel",
+					Type:        "text",
+					Required:    true,
+					Description: "Channel ID or name",
+				},
+				{
+					Name:        "text",
+					Label:       "Message Text",
+					Type:        "textarea",
+					Required:    true,
+					Description: "Message content",
+				},
+				{
+					Name:        "thread_ts",
+					Label:       "Thread Timestamp",
+					Type:        "text",
+					Required:    false,
+					Description: "Optional: Reply in thread (timestamp of parent message)",
+				},
+			},
+		},
+	}
+}
+
+// ExecuteAction executes an action for Slack integration
+func (s *SlackIntegration) ExecuteAction(ctx context.Context, actionID string, params map[string]interface{}) (*integrations.ActionResult, error) {
+	if err := s.Validate(); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Integration not validated: %v", err),
+		}, nil
+	}
+
+	if s.dryRun {
+		return &integrations.ActionResult{
+			Success: true,
+			Message: fmt.Sprintf("[DRY RUN] Would execute action '%s'", actionID),
+			Data:    map[string]interface{}{"action": actionID, "params": params},
+		}, nil
+	}
+
+	if s.botClient == nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "bot client not configured",
+		}, nil
+	}
+
+	switch actionID {
+	case "send_message", "post_to_channel":
+		return s.postMessage(ctx, params)
+	default:
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Unknown action: %s", actionID),
+		}, nil
+	}
+}
+
+// postMessage posts a message to Slack
+func (s *SlackIntegration) postMessage(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	channel, _ := params["channel"].(string)
+	text, _ := params["text"].(string)
+
+	if channel == "" || text == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "channel and text are required",
+		}, nil
+	}
+
+	opts := []slack.MsgOption{slack.MsgOptionText(text, false)}
+	if threadTS, ok := params["thread_ts"].(string); ok && threadTS != "" {
+		opts = append(opts, slack.MsgOptionTS(threadTS))
+	}
+
+	channelID, timestamp, err := s.botClient.PostMessageContext(ctx, channel, opts...)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to post message: %v", err),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success:  true,
+		Message:  "Message posted successfully",
+		EntityID: timestamp,
+		Data: map[string]interface{}{
+			"channel":   channelID,
+			"timestamp": timestamp,
+		},
+	}, nil
 }
 
 func init() {

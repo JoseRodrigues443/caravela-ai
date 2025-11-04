@@ -12,6 +12,7 @@ import (
 	"time"
 
 	// Import integrations to ensure they register themselves
+	_ "caravela-ai/src/integrations/ai"
 	_ "caravela-ai/src/integrations/gilab"
 	_ "caravela-ai/src/integrations/github"
 	_ "caravela-ai/src/integrations/jira"

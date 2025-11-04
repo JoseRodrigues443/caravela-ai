@@ -181,12 +181,33 @@ func createPullRequestsTable(db *sql.DB) error {
 		merge_status TEXT,
 		pipeline_state TEXT,
 		url TEXT,
+		diff TEXT,
 		metadata TEXT, -- JSON string
 		created_at TIMESTAMP NOT NULL,
 		updated_at TIMESTAMP,
 		FOREIGN KEY (author_id) REFERENCES integration_users(id)
 	)`)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Add diff column if it doesn't exist (for existing databases)
+	// SQLite doesn't support IF NOT EXISTS for ALTER TABLE, so we need to check first
+	var columnExists bool
+	checkQuery := `SELECT COUNT(*) FROM pragma_table_info('pull_requests') WHERE name='diff'`
+	var count int
+	if err := db.QueryRow(checkQuery).Scan(&count); err == nil {
+		columnExists = count > 0
+	}
+
+	if !columnExists {
+		_, err = db.Exec(`ALTER TABLE pull_requests ADD COLUMN diff TEXT`)
+		if err != nil {
+			return fmt.Errorf("failed to add diff column: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func createWorkItemsTable(db *sql.DB) error {

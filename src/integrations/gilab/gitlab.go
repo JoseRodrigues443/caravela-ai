@@ -3,9 +3,13 @@ package integrations
 import (
 	"caravela-ai/src/integrations"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/machinebox/graphql"
@@ -21,6 +25,7 @@ type GitLabIntegration struct {
 	client      *graphql.Client
 	initialized bool
 	dryRun      bool
+	config      map[string]interface{}
 }
 
 // GitLabMergeRequest represents a GitLab merge request
@@ -141,6 +146,7 @@ func (g *GitLabIntegration) Initialize(config map[string]interface{}) error {
 	// Initialize the GraphQL client with GitLab's endpoint
 	client := graphql.NewClient("https://gitlab.com/api/graphql", graphql.WithHTTPClient(httpClient))
 	g.client = client
+	g.config = config
 	g.initialized = true
 
 	return nil
@@ -471,6 +477,84 @@ func (g *GitLabIntegration) GetMergeRequestComments(ctx context.Context, mrIID i
 	return comments, nil
 }
 
+// GetMergeRequestDiff fetches the full diff for a GitLab merge request using REST API
+func (g *GitLabIntegration) GetMergeRequestDiff(ctx context.Context, mrIID int, project string) (string, error) {
+	if err := g.Validate(); err != nil {
+		return "", err
+	}
+
+	// GitLab REST API endpoint for MR diff
+	// Format: GET /projects/:id/merge_requests/:merge_request_iid/changes
+	// We need to encode the project path (e.g., "group/project" -> "group%2Fproject")
+	encodedProject := url.PathEscape(project)
+
+	// Construct the REST API URL
+	baseURL := "https://gitlab.com/api/v4"
+	if g.config != nil {
+		if endpoint, ok := g.config["endpoint"].(string); ok && endpoint != "" {
+			baseURL = endpoint
+		}
+	}
+
+	apiURL := fmt.Sprintf("%s/projects/%s/merge_requests/%d/changes", baseURL, encodedProject, mrIID)
+
+	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+g.Token)
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("failed to make request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitLab API returned status %d", resp.StatusCode)
+	}
+
+	var changesResponse struct {
+		Changes []struct {
+			OldPath     string `json:"old_path"`
+			NewPath     string `json:"new_path"`
+			AMode       string `json:"a_mode"`
+			BMode       string `json:"b_mode"`
+			Diff        string `json:"diff"`
+			NewFile     bool   `json:"new_file"`
+			RenamedFile bool   `json:"renamed_file"`
+			DeletedFile bool   `json:"deleted_file"`
+		} `json:"changes"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&changesResponse); err != nil {
+		return "", fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	// Combine all diffs into a single string
+	var diffBuilder strings.Builder
+	for _, change := range changesResponse.Changes {
+		diffBuilder.WriteString(fmt.Sprintf("diff --git a/%s b/%s\n", change.OldPath, change.NewPath))
+		if change.NewFile {
+			diffBuilder.WriteString(fmt.Sprintf("new file mode %s\n", change.BMode))
+		} else if change.DeletedFile {
+			diffBuilder.WriteString(fmt.Sprintf("deleted file mode %s\n", change.AMode))
+		} else if change.RenamedFile {
+			diffBuilder.WriteString(fmt.Sprintf("rename from %s\n", change.OldPath))
+			diffBuilder.WriteString(fmt.Sprintf("rename to %s\n", change.NewPath))
+		} else {
+			diffBuilder.WriteString(fmt.Sprintf("index %s..%s %s\n", change.AMode, change.BMode, change.BMode))
+		}
+		diffBuilder.WriteString(change.Diff)
+		diffBuilder.WriteString("\n")
+	}
+
+	return diffBuilder.String(), nil
+}
+
 // GetPipelineStatus fetches the status of CI/CD pipelines for an MR
 func (g *GitLabIntegration) GetPipelineStatus(ctx context.Context, mrIID int, project string) (string, error) {
 	if err := g.Validate(); err != nil {
@@ -788,7 +872,18 @@ func (g *GitLabIntegration) GetPullRequests(ctx context.Context) ([]integrations
 	// Convert to generic pull requests
 	result := make([]integrations.GenericPullRequest, len(mrs))
 	for i, mr := range mrs {
-		result[i] = g.ToGenericPullRequest(mr)
+		genericPR := g.ToGenericPullRequest(mr)
+
+		// Fetch and include the diff for the MR
+		if mr.IID > 0 && mr.Project != "" {
+			diff, err := g.GetMergeRequestDiff(ctx, mr.IID, mr.Project)
+			if err == nil {
+				genericPR.Diff = diff
+			}
+			// Continue even if diff fetch fails - we still want to return the MR
+		}
+
+		result[i] = genericPR
 	}
 	return result, nil
 }
@@ -942,6 +1037,474 @@ func (g *GitLabIntegration) ValidateSettings(settings map[string]interface{}) er
 	}
 
 	return nil
+}
+
+// GetActions returns the list of actions supported by GitLab integration
+func (g *GitLabIntegration) GetActions() []integrations.IntegrationAction {
+	return []integrations.IntegrationAction{
+		{
+			ID:          "create_issue",
+			Name:        "Create Issue",
+			Description: "Create a new GitLab issue in a project",
+			Category:    "create",
+			EntityTypes: []string{"GenericNotification", "GenericMessage"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "project_id",
+					Label:       "Project ID",
+					Type:        "text",
+					Required:    true,
+					Description: "GitLab project ID (numeric or path like 'owner/project')",
+					Placeholder: "123 or owner/project-name",
+				},
+				{
+					Name:        "title",
+					Label:       "Title",
+					Type:        "text",
+					Required:    true,
+					Description: "Issue title",
+				},
+				{
+					Name:        "description",
+					Label:       "Description",
+					Type:        "textarea",
+					Required:    false,
+					Description: "Issue description",
+				},
+				{
+					Name:        "labels",
+					Label:       "Labels",
+					Type:        "multiselect",
+					Required:    false,
+					Description: "Labels to attach to the issue (comma-separated)",
+				},
+			},
+		},
+		{
+			ID:          "comment_on_issue",
+			Name:        "Comment on Issue",
+			Description: "Add a comment to an existing GitLab issue",
+			Category:    "update",
+			EntityTypes: []string{"GenericIssue", "GenericNotification"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "project_id",
+					Label:       "Project ID",
+					Type:        "text",
+					Required:    true,
+					Description: "GitLab project ID",
+					Placeholder: "123 or owner/project-name",
+				},
+				{
+					Name:        "issue_iid",
+					Label:       "Issue IID",
+					Type:        "number",
+					Required:    true,
+					Description: "Issue internal ID (IID)",
+				},
+				{
+					Name:        "body",
+					Label:       "Comment Body",
+					Type:        "textarea",
+					Required:    true,
+					Description: "Comment content",
+				},
+			},
+		},
+		{
+			ID:          "comment_on_mr",
+			Name:        "Comment on Merge Request",
+			Description: "Add a comment to an existing merge request",
+			Category:    "update",
+			EntityTypes: []string{"GenericPullRequest", "GenericNotification"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "project_id",
+					Label:       "Project ID",
+					Type:        "text",
+					Required:    true,
+					Description: "GitLab project ID",
+					Placeholder: "123 or owner/project-name",
+				},
+				{
+					Name:        "mr_iid",
+					Label:       "Merge Request IID",
+					Type:        "number",
+					Required:    true,
+					Description: "Merge request internal ID (IID)",
+				},
+				{
+					Name:        "body",
+					Label:       "Comment Body",
+					Type:        "textarea",
+					Required:    true,
+					Description: "Comment content",
+				},
+			},
+		},
+		{
+			ID:          "update_issue",
+			Name:        "Update Issue",
+			Description: "Update an existing GitLab issue (title, description, labels, state)",
+			Category:    "update",
+			EntityTypes: []string{"GenericIssue"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "project_id",
+					Label:       "Project ID",
+					Type:        "text",
+					Required:    true,
+					Description: "GitLab project ID",
+					Placeholder: "123 or owner/project-name",
+				},
+				{
+					Name:        "issue_iid",
+					Label:       "Issue IID",
+					Type:        "number",
+					Required:    true,
+					Description: "Issue internal ID (IID)",
+				},
+				{
+					Name:        "state_event",
+					Label:       "State Event",
+					Type:        "select",
+					Required:    false,
+					Description: "Change issue state (close or reopen)",
+					Options: []integrations.FieldOption{
+						{Value: "close", Label: "Close"},
+						{Value: "reopen", Label: "Reopen"},
+					},
+				},
+			},
+		},
+	}
+}
+
+// ExecuteAction executes an action for GitLab integration
+func (g *GitLabIntegration) ExecuteAction(ctx context.Context, actionID string, params map[string]interface{}) (*integrations.ActionResult, error) {
+	if err := g.Validate(); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Integration not validated: %v", err),
+		}, nil
+	}
+
+	if g.dryRun {
+		return &integrations.ActionResult{
+			Success: true,
+			Message: fmt.Sprintf("[DRY RUN] Would execute action '%s'", actionID),
+			Data:    map[string]interface{}{"action": actionID, "params": params},
+		}, nil
+	}
+
+	switch actionID {
+	case "create_issue":
+		return g.createIssue(ctx, params)
+	case "comment_on_issue":
+		return g.commentOnIssue(ctx, params)
+	case "comment_on_mr":
+		return g.commentOnMR(ctx, params)
+	case "update_issue":
+		return g.updateIssue(ctx, params)
+	default:
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Unknown action: %s", actionID),
+		}, nil
+	}
+}
+
+// createIssue creates a new GitLab issue
+func (g *GitLabIntegration) createIssue(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	projectID, _ := params["project_id"].(string)
+	title, _ := params["title"].(string)
+
+	if projectID == "" || title == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "project_id and title are required",
+		}, nil
+	}
+
+	type IssueRequest struct {
+		Title       string `json:"title"`
+		Description string `json:"description,omitempty"`
+		Labels      string `json:"labels,omitempty"`
+	}
+
+	reqBody := IssueRequest{Title: title}
+	if desc, ok := params["description"].(string); ok && desc != "" {
+		reqBody.Description = desc
+	}
+	if labels, ok := params["labels"].([]string); ok && len(labels) > 0 {
+		reqBody.Labels = strings.Join(labels, ",")
+	}
+
+	url := fmt.Sprintf("https://gitlab.com/api/v4/projects/%s/issues", url.QueryEscape(projectID))
+	jsonBody, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("PRIVATE-TOKEN", g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitLab API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	var issueResponse struct {
+		ID     int    `json:"id"`
+		IID    int    `json:"iid"`
+		WebURL string `json:"web_url"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&issueResponse); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to decode response: %v", err),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success:   true,
+		Message:   fmt.Sprintf("Issue #%d created successfully", issueResponse.IID),
+		EntityID:  fmt.Sprintf("%d", issueResponse.ID),
+		EntityURL: issueResponse.WebURL,
+		Data: map[string]interface{}{
+			"iid": issueResponse.IID,
+			"id":  issueResponse.ID,
+		},
+	}, nil
+}
+
+// commentOnIssue adds a comment to a GitLab issue
+func (g *GitLabIntegration) commentOnIssue(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	projectID, _ := params["project_id"].(string)
+	issueIID, ok := params["issue_iid"].(float64)
+	if !ok {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "issue_iid must be a number",
+		}, nil
+	}
+	body, _ := params["body"].(string)
+
+	if projectID == "" || body == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "project_id and body are required",
+		}, nil
+	}
+
+	type NoteRequest struct {
+		Body string `json:"body"`
+	}
+
+	reqBody := NoteRequest{Body: body}
+	url := fmt.Sprintf("https://gitlab.com/api/v4/projects/%s/issues/%.0f/notes", url.QueryEscape(projectID), issueIID)
+	jsonBody, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("PRIVATE-TOKEN", g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitLab API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	var noteResponse struct {
+		ID     int    `json:"id"`
+		WebURL string `json:"web_url,omitempty"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&noteResponse); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to decode response: %v", err),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success:   true,
+		Message:   "Comment added successfully",
+		EntityID:  fmt.Sprintf("%d", noteResponse.ID),
+		EntityURL: noteResponse.WebURL,
+	}, nil
+}
+
+// commentOnMR adds a comment to a GitLab merge request
+func (g *GitLabIntegration) commentOnMR(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	projectID, _ := params["project_id"].(string)
+	mrIID, ok := params["mr_iid"].(float64)
+	if !ok {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "mr_iid must be a number",
+		}, nil
+	}
+	body, _ := params["body"].(string)
+
+	if projectID == "" || body == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "project_id and body are required",
+		}, nil
+	}
+
+	type NoteRequest struct {
+		Body string `json:"body"`
+	}
+
+	reqBody := NoteRequest{Body: body}
+	url := fmt.Sprintf("https://gitlab.com/api/v4/projects/%s/merge_requests/%.0f/notes", url.QueryEscape(projectID), mrIID)
+	jsonBody, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("PRIVATE-TOKEN", g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitLab API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	var noteResponse struct {
+		ID     int    `json:"id"`
+		WebURL string `json:"web_url,omitempty"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&noteResponse); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to decode response: %v", err),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success:   true,
+		Message:   "Comment added to MR successfully",
+		EntityID:  fmt.Sprintf("%d", noteResponse.ID),
+		EntityURL: noteResponse.WebURL,
+	}, nil
+}
+
+// updateIssue updates a GitLab issue
+func (g *GitLabIntegration) updateIssue(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	projectID, _ := params["project_id"].(string)
+	issueIID, ok := params["issue_iid"].(float64)
+	if !ok {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "issue_iid must be a number",
+		}, nil
+	}
+
+	if projectID == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "project_id is required",
+		}, nil
+	}
+
+	type UpdateRequest struct {
+		StateEvent string `json:"state_event,omitempty"`
+	}
+
+	reqBody := UpdateRequest{}
+	if stateEvent, ok := params["state_event"].(string); ok && stateEvent != "" {
+		reqBody.StateEvent = stateEvent
+	}
+
+	url := fmt.Sprintf("https://gitlab.com/api/v4/projects/%s/issues/%.0f", url.QueryEscape(projectID), issueIID)
+	jsonBody, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(ctx, "PUT", url, strings.NewReader(string(jsonBody)))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	httpReq.Header.Set("PRIVATE-TOKEN", g.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("GitLab API returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success: true,
+		Message: "Issue updated successfully",
+	}, nil
 }
 
 // NewGitLabIntegration creates a new GitLab integration instance

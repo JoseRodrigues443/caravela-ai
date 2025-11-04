@@ -22,6 +22,7 @@ type ZapierIntegration struct {
 	WorkspaceID string
 	client      *http.Client
 	initialized bool
+	dryRun      bool
 }
 
 // ZapierZap represents a Zapier Zap (automation)
@@ -1310,7 +1311,7 @@ func (z *ZapierIntegration) MoveZapToFolder(ctx context.Context, zapID string, f
 
 // SetDryRun sets the dry run mode for testing
 func (z *ZapierIntegration) SetDryRun(dryRun bool) {
-	// Zapier integration doesn't use dry run mode
+	z.dryRun = dryRun
 }
 
 // GetSchema returns the configuration schema for Zapier integration
@@ -1477,6 +1478,124 @@ func (z *ZapierIntegration) ValidateSettings(settings map[string]interface{}) er
 		}
 	}
 	return nil
+}
+
+// GetActions returns the list of actions supported by Zapier integration
+func (z *ZapierIntegration) GetActions() []integrations.IntegrationAction {
+	return []integrations.IntegrationAction{
+		{
+			ID:          "trigger_webhook",
+			Name:        "Trigger Webhook",
+			Description: "Trigger a Zapier webhook with custom data",
+			Category:    "custom",
+			EntityTypes: []string{"GenericMessage", "GenericNotification", "GenericIssue"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "webhook_url",
+					Label:       "Webhook URL",
+					Type:        "url",
+					Required:    true,
+					Description: "Zapier webhook URL",
+					Placeholder: "https://hooks.zapier.com/hooks/catch/...",
+				},
+				{
+					Name:        "data",
+					Label:       "Data",
+					Type:        "json",
+					Required:    true,
+					Description: "JSON data to send to webhook",
+				},
+			},
+		},
+	}
+}
+
+// ExecuteAction executes an action for Zapier integration
+func (z *ZapierIntegration) ExecuteAction(ctx context.Context, actionID string, params map[string]interface{}) (*integrations.ActionResult, error) {
+	if err := z.Validate(); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Integration not validated: %v", err),
+		}, nil
+	}
+
+	if z.dryRun {
+		return &integrations.ActionResult{
+			Success: true,
+			Message: fmt.Sprintf("[DRY RUN] Would execute action '%s'", actionID),
+			Data:    map[string]interface{}{"action": actionID, "params": params},
+		}, nil
+	}
+
+	switch actionID {
+	case "trigger_webhook":
+		return z.triggerWebhook(ctx, params)
+	default:
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Unknown action: %s", actionID),
+		}, nil
+	}
+}
+
+// triggerWebhook triggers a Zapier webhook
+func (z *ZapierIntegration) triggerWebhook(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	webhookURL, _ := params["webhook_url"].(string)
+	data, _ := params["data"]
+
+	if webhookURL == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "webhook_url is required",
+		}, nil
+	}
+
+	var jsonData []byte
+	var err error
+	if dataStr, ok := data.(string); ok {
+		jsonData = []byte(dataStr)
+	} else {
+		jsonData, err = json.Marshal(data)
+		if err != nil {
+			return &integrations.ActionResult{
+				Success: false,
+				Error:   fmt.Sprintf("failed to marshal data: %v", err),
+			}, nil
+		}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", webhookURL, bytes.NewReader(jsonData))
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create request: %v", err),
+		}, nil
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to execute request: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Webhook returned status %d: %s", resp.StatusCode, string(bodyBytes)),
+		}, nil
+	}
+
+	return &integrations.ActionResult{
+		Success: true,
+		Message: "Webhook triggered successfully",
+	}, nil
 }
 
 // init registers the Zapier integration with the registry

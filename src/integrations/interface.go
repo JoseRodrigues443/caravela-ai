@@ -27,6 +27,10 @@ type Integration interface {
 	GetNotifications(ctx context.Context) ([]GenericNotification, error)
 	GetMessages(ctx context.Context) ([]GenericMessage, error)
 	GetChannels(ctx context.Context) ([]GenericChannel, error)
+
+	// Workflow action methods
+	GetActions() []IntegrationAction                                                                          // Get list of actions this integration supports
+	ExecuteAction(ctx context.Context, actionID string, params map[string]interface{}) (*ActionResult, error) // Execute an action
 }
 
 // GenericUser represents a user across different integrations
@@ -142,6 +146,7 @@ type GenericPullRequest struct {
 	TargetBranch  string            `json:"targetBranch"`
 	MergeStatus   string            `json:"mergeStatus,omitempty"`
 	PipelineState string            `json:"pipelineState,omitempty"`
+	Diff          string            `json:"diff,omitempty"` // The full diff/patch for the MR/PR
 	Metadata      map[string]string `json:"metadata,omitempty"`
 }
 
@@ -187,6 +192,7 @@ type IntegrationSchema struct {
 	Icon        string                  `json:"icon,omitempty"`
 	Fields      []IntegrationField      `json:"fields"`
 	Credentials []IntegrationCredential `json:"credentials"`
+	Actions     []IntegrationAction     `json:"actions,omitempty"` // Actions this integration supports
 }
 
 // IntegrationField represents a configuration field for an integration
@@ -261,4 +267,37 @@ type IntegrationSettingsField struct {
 	Default     interface{}      `json:"default,omitempty"`
 	Options     []FieldOption    `json:"options,omitempty"` // For select/multiselect fields
 	Validation  *FieldValidation `json:"validation,omitempty"`
+}
+
+// IntegrationAction represents an action that an integration can perform
+type IntegrationAction struct {
+	ID          string            `json:"id"`          // Unique action identifier (e.g., "create_issue", "send_message")
+	Name        string            `json:"name"`        // Display name (e.g., "Create Issue")
+	Description string            `json:"description"` // Description of what this action does
+	Category    string            `json:"category"`    // Category: "create", "update", "notify", "custom", etc.
+	EntityTypes []string          `json:"entityTypes"` // Entity types this action can work with: "GenericIssue", "GenericMessage", "GenericNotification", etc.
+	Parameters  []ActionParameter `json:"parameters"`  // Parameters required/optional for this action
+}
+
+// ActionParameter represents a parameter for an action
+type ActionParameter struct {
+	Name        string           `json:"name"`
+	Label       string           `json:"label"`
+	Type        string           `json:"type"` // "text", "textarea", "number", "boolean", "select", "multiselect", "json"
+	Required    bool             `json:"required"`
+	Description string           `json:"description,omitempty"`
+	Placeholder string           `json:"placeholder,omitempty"`
+	Default     interface{}      `json:"default,omitempty"`
+	Options     []FieldOption    `json:"options,omitempty"` // For select/multiselect fields
+	Validation  *FieldValidation `json:"validation,omitempty"`
+}
+
+// ActionResult represents the result of executing an action
+type ActionResult struct {
+	Success   bool                   `json:"success"`
+	Message   string                 `json:"message,omitempty"`
+	Data      map[string]interface{} `json:"data,omitempty"`      // Action-specific result data
+	Error     string                 `json:"error,omitempty"`     // Error message if success is false
+	EntityID  string                 `json:"entityId,omitempty"`  // ID of created/updated entity if applicable
+	EntityURL string                 `json:"entityUrl,omitempty"` // URL of created/updated entity if applicable
 }

@@ -910,6 +910,263 @@ func (j *JiraIntegration) ValidateSettings(settings map[string]interface{}) erro
 	return nil
 }
 
+// GetActions returns the list of actions supported by Jira integration
+func (j *JiraIntegration) GetActions() []integrations.IntegrationAction {
+	return []integrations.IntegrationAction{
+		{
+			ID:          "create_task",
+			Name:        "Create Task",
+			Description: "Create a new Jira task/issue",
+			Category:    "create",
+			EntityTypes: []string{"GenericNotification", "GenericMessage"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "project_key",
+					Label:       "Project Key",
+					Type:        "text",
+					Required:    true,
+					Description: "Jira project key (e.g., PROJ)",
+				},
+				{
+					Name:        "summary",
+					Label:       "Summary",
+					Type:        "text",
+					Required:    true,
+					Description: "Task summary/title",
+				},
+				{
+					Name:        "description",
+					Label:       "Description",
+					Type:        "textarea",
+					Required:    false,
+					Description: "Task description",
+				},
+				{
+					Name:        "issue_type",
+					Label:       "Issue Type",
+					Type:        "select",
+					Required:    false,
+					Description: "Issue type",
+					Default:     "Task",
+					Options: []integrations.FieldOption{
+						{Value: "Task", Label: "Task"},
+						{Value: "Bug", Label: "Bug"},
+						{Value: "Story", Label: "Story"},
+					},
+				},
+			},
+		},
+		{
+			ID:          "add_comment",
+			Name:        "Add Comment",
+			Description: "Add a comment to a Jira issue",
+			Category:    "update",
+			EntityTypes: []string{"GenericIssue", "GenericWorkItem"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "issue_key",
+					Label:       "Issue Key",
+					Type:        "text",
+					Required:    true,
+					Description: "Jira issue key (e.g., PROJ-123)",
+				},
+				{
+					Name:        "body",
+					Label:       "Comment Body",
+					Type:        "textarea",
+					Required:    true,
+					Description: "Comment content",
+				},
+			},
+		},
+		{
+			ID:          "update_task_status",
+			Name:        "Update Task Status",
+			Description: "Update the status of a Jira task",
+			Category:    "update",
+			EntityTypes: []string{"GenericIssue", "GenericWorkItem"},
+			Parameters: []integrations.ActionParameter{
+				{
+					Name:        "issue_key",
+					Label:       "Issue Key",
+					Type:        "text",
+					Required:    true,
+					Description: "Jira issue key (e.g., PROJ-123)",
+				},
+				{
+					Name:        "status",
+					Label:       "Status",
+					Type:        "text",
+					Required:    true,
+					Description: "New status name (e.g., 'In Progress', 'Done')",
+				},
+			},
+		},
+	}
+}
+
+// ExecuteAction executes an action for Jira integration
+func (j *JiraIntegration) ExecuteAction(ctx context.Context, actionID string, params map[string]interface{}) (*integrations.ActionResult, error) {
+	if err := j.Validate(); err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Integration not validated: %v", err),
+		}, nil
+	}
+
+	if j.dryRun {
+		return &integrations.ActionResult{
+			Success: true,
+			Message: fmt.Sprintf("[DRY RUN] Would execute action '%s'", actionID),
+			Data:    map[string]interface{}{"action": actionID, "params": params},
+		}, nil
+	}
+
+	switch actionID {
+	case "create_task":
+		return j.createTask(ctx, params)
+	case "add_comment":
+		return j.addComment(ctx, params)
+	case "update_task_status":
+		return j.updateTaskStatus(ctx, params)
+	default:
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("Unknown action: %s", actionID),
+		}, nil
+	}
+}
+
+// createTask creates a new Jira task
+func (j *JiraIntegration) createTask(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	projectKey, _ := params["project_key"].(string)
+	summary, _ := params["summary"].(string)
+
+	if projectKey == "" || summary == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "project_key and summary are required",
+		}, nil
+	}
+
+	issueType := "Task"
+	if it, ok := params["issue_type"].(string); ok && it != "" {
+		issueType = it
+	}
+
+	issue := &jira.Issue{
+		Fields: &jira.IssueFields{
+			Project: jira.Project{Key: projectKey},
+			Summary: summary,
+			Type:    jira.IssueType{Name: issueType},
+		},
+	}
+
+	if desc, ok := params["description"].(string); ok && desc != "" {
+		issue.Fields.Description = desc
+	}
+
+	createdIssue, resp, err := j.client.Issue.CreateWithContext(ctx, issue)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to create issue: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	return &integrations.ActionResult{
+		Success:   true,
+		Message:   fmt.Sprintf("Task %s created successfully", createdIssue.Key),
+		EntityID:  createdIssue.Key,
+		EntityURL: fmt.Sprintf("%s/browse/%s", j.BaseURL, createdIssue.Key),
+		Data: map[string]interface{}{
+			"key": createdIssue.Key,
+			"id":  createdIssue.ID,
+		},
+	}, nil
+}
+
+// addComment adds a comment to a Jira issue
+func (j *JiraIntegration) addComment(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	issueKey, _ := params["issue_key"].(string)
+	body, _ := params["body"].(string)
+
+	if issueKey == "" || body == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "issue_key and body are required",
+		}, nil
+	}
+
+	comment := &jira.Comment{Body: body}
+	addedComment, resp, err := j.client.Issue.AddCommentWithContext(ctx, issueKey, comment)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to add comment: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	return &integrations.ActionResult{
+		Success:  true,
+		Message:  "Comment added successfully",
+		EntityID: addedComment.ID,
+	}, nil
+}
+
+// updateTaskStatus updates the status of a Jira task
+func (j *JiraIntegration) updateTaskStatus(ctx context.Context, params map[string]interface{}) (*integrations.ActionResult, error) {
+	issueKey, _ := params["issue_key"].(string)
+	status, _ := params["status"].(string)
+
+	if issueKey == "" || status == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   "issue_key and status are required",
+		}, nil
+	}
+
+	transitions, resp, err := j.client.Issue.GetTransitionsWithContext(ctx, issueKey)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to get transitions: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	var transitionID string
+	for _, t := range transitions {
+		if t.Name == status {
+			transitionID = t.ID
+			break
+		}
+	}
+
+	if transitionID == "" {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("status '%s' not found in available transitions", status),
+		}, nil
+	}
+
+	resp, err = j.client.Issue.DoTransitionWithContext(ctx, issueKey, transitionID)
+	if err != nil {
+		return &integrations.ActionResult{
+			Success: false,
+			Error:   fmt.Sprintf("failed to update status: %v", err),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	return &integrations.ActionResult{
+		Success: true,
+		Message: fmt.Sprintf("Task status updated to '%s' successfully", status),
+	}, nil
+}
+
 func init() {
 	// Register this integration with the registry
 	integrations.RegisterIntegration("jira", &JiraIntegration{})
