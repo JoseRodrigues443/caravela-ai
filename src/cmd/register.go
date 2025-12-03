@@ -22,12 +22,15 @@ var registerCmd = &cobra.Command{
 	Use:   "register",
 	Short: "Register a new service integration",
 	Long: `Register a new service integration with the system.
-This command allows you to add integrations like GitHub, Slack, Jira, etc.`,
+This command allows you to add integrations like GitHub, Slack, Jira, Gmail, etc.`,
 	Example: `  # Register a GitHub service
   caravela-ai register --name "My GitHub" --type github --config '{"token":"ghp_xxx","username":"myuser"}' --active
 
   # Register a Slack service from a config file
-  caravela-ai register --name "Team Slack" --type slack --config-file slack-config.json`,
+  caravela-ai register --name "Team Slack" --type slack --config-file slack-config.json
+
+  # Register a Gmail service
+  caravela-ai register --name "My Gmail" --type gmail --config '{"client_id":"xxx.apps.googleusercontent.com","client_secret":"GOCSPX-xxx","refresh_token":"1//xxx","email":"user@gmail.com"}' --active`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Initialize the database
 		dbPath := os.Getenv("CARAVELA_DB_PATH")
@@ -98,6 +101,16 @@ This command allows you to add integrations like GitHub, Slack, Jira, etc.`,
 			} else {
 				return fmt.Errorf("jira requires either 'baseURL' or 'endpoint' in config")
 			}
+		case "gmail":
+			service.Endpoint = "https://gmail.googleapis.com"
+		case "gitlab":
+			service.Endpoint = "https://gitlab.com/api/v4"
+		case "zapier":
+			if endpoint, ok := config["endpoint"].(string); ok {
+				service.Endpoint = endpoint
+			} else {
+				service.Endpoint = "https://hooks.zapier.com"
+			}
 		default:
 			return fmt.Errorf("unsupported service type: %s", serviceType)
 		}
@@ -120,7 +133,7 @@ This command allows you to add integrations like GitHub, Slack, Jira, etc.`,
 
 func init() {
 	registerCmd.Flags().StringVar(&serviceName, "name", "", "Name of the service (required)")
-	registerCmd.Flags().StringVar(&serviceType, "type", "", "Type of the service: github, slack, jira, etc. (required)")
+	registerCmd.Flags().StringVar(&serviceType, "type", "", "Type of the service: github, gitlab, slack, jira, gmail, zapier, etc. (required)")
 	registerCmd.Flags().StringVar(&serviceConfig, "config", "", "Service configuration as JSON string")
 	registerCmd.Flags().StringVar(&configFile, "config-file", "", "Path to service configuration JSON file")
 	registerCmd.Flags().BoolVar(&active, "active", true, "Whether the service is active")

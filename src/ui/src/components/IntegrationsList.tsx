@@ -121,6 +121,8 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
         return 'bg-caravela-teal';
       case 'zapier':
         return 'bg-caravela-teal';
+      case 'gmail':
+        return 'bg-red-500';
       default:
         return 'bg-gray-500';
     }
