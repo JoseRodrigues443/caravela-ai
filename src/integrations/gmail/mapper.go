@@ -24,13 +24,13 @@ func decodeBody(data string) string {
 	// Replace URL-safe characters
 	data = strings.ReplaceAll(data, "-", "+")
 	data = strings.ReplaceAll(data, "_", "/")
-	
+
 	// Decode base64
 	decoded, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		return ""
 	}
-	
+
 	return string(decoded)
 }
 
@@ -66,7 +66,7 @@ func (g *GmailIntegration) ToGenericMessage(msg GmailMessage) integrations.Gener
 	from := getHeaderValue(msg.Payload.Headers, "From")
 	subject := getHeaderValue(msg.Payload.Headers, "Subject")
 	date := getHeaderValue(msg.Payload.Headers, "Date")
-	
+
 	// Parse internal date (milliseconds since epoch)
 	var createdAt string
 	if msg.InternalDate != "" {
@@ -142,7 +142,7 @@ func (g *GmailIntegration) ToGenericMessage(msg GmailMessage) integrations.Gener
 func (g *GmailIntegration) ToGenericNotification(msg GmailMessage) integrations.GenericNotification {
 	from := getHeaderValue(msg.Payload.Headers, "From")
 	subject := getHeaderValue(msg.Payload.Headers, "Subject")
-	
+
 	// Parse internal date
 	var createdAt string
 	if msg.InternalDate != "" {
@@ -218,15 +218,13 @@ func (g *GmailIntegration) ToGenericChannel(label GmailLabel) integrations.Gener
 		Source:      "gmail",
 		CreatedAt:   time.Now().Format(time.RFC3339), // Gmail doesn't provide label creation time
 		Metadata: map[string]string{
-			"type":                    label.Type,
-			"messagesTotal":           fmt.Sprintf("%d", label.MessagesTotal),
-			"messagesUnread":          fmt.Sprintf("%d", label.MessagesUnread),
-			"threadsTotal":            fmt.Sprintf("%d", label.ThreadsTotal),
-			"threadsUnread":           fmt.Sprintf("%d", label.ThreadsUnread),
-			"messageListVisibility":   label.MessageListVisibility,
-			"labelListVisibility":     label.LabelListVisibility,
+			"type":                  label.Type,
+			"messagesTotal":         fmt.Sprintf("%d", label.MessagesTotal),
+			"messagesUnread":        fmt.Sprintf("%d", label.MessagesUnread),
+			"threadsTotal":          fmt.Sprintf("%d", label.ThreadsTotal),
+			"threadsUnread":         fmt.Sprintf("%d", label.ThreadsUnread),
+			"messageListVisibility": label.MessageListVisibility,
+			"labelListVisibility":   label.LabelListVisibility,
 		},
 	}
 }
-
-

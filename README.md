@@ -35,12 +35,15 @@ This will populate your database with realistic fake data including:
 - 4 fake notifications
 - 3 fake users
 
-### 3. Serve the API
+### 3. Run the Application (3 Terminals)
+
+After installation and build, you'll typically need **3 terminals** to run the full application:
+
+#### Terminal 1: Go API Server
 
 Start the REST API server:
 
 ```bash
-make stop
 make serve
 # Or directly: ./bin/caravela-ai serve
 
@@ -60,14 +63,13 @@ curl http://localhost:8765/api/stats
 curl http://localhost:8765/api/issues?limit=5
 ```
 
-### Swagger conf
+**Swagger Documentation:**
+- http://localhost:8765/swagger/index.html
+- http://localhost:8765/swagger/doc.json
 
-http://localhost:8765/swagger/index.html
-http://localhost:8765/swagger/doc.json
+#### Terminal 2: Caravela UI (Tauri Frontend)
 
-### 4. Launch the Frontend
-
-Open a new terminal and start the Tauri desktop app:
+Start the Tauri desktop app:
 
 ```bash
 cd src/ui
@@ -75,10 +77,39 @@ npm install        # First time only
 npm run tauri dev
 ```
 
-Or use the convenience command from the project root:
+Or from the project root:
 
 ```bash
-make start  # Starts both API server and Tauri app
+make tauri-dev
+```
+
+#### Terminal 3: Caravela CLI
+
+Use the CLI to manage services, fetch data, and run commands:
+
+```bash
+# Fetch data from all active services
+./bin/caravela-ai run
+
+# Fetch fake data for testing
+./bin/caravela-ai run --dry-run
+
+# Register a new service
+./bin/caravela-ai register --name "My Service" --type github --config '{"token":"..."}' --active
+
+# List registered services
+./bin/caravela-ai list
+
+# View help
+./bin/caravela-ai --help
+```
+
+### Alternative: Single Command (All-in-One)
+
+If you prefer to run everything in one command:
+
+```bash
+make start  # Starts API server, Tauri app, and Ollama
 ```
 
 ## Usage with Real Data
@@ -141,13 +172,26 @@ To use real integrations instead of fake data:
 
 ## Common Commands
 
+### Build & Setup
 | Command | Description |
 |---------|-------------|
+| `make deps` | Install dependencies and setup Git hooks |
+| `make build` | Build the application (Go binary + Tauri) |
 | `make help` | Show all available make targets |
-| `make build` | Build the application |
-| `make serve` | Start API server only |
-| `make start` | Start both API server and Tauri app |
+
+### Running the Application
+| Command | Description |
+|---------|-------------|
+| `make serve` | Start API server only (Terminal 1) |
+| `make tauri-dev` | Start Tauri frontend only (Terminal 2) |
+| `make start` | Start both API server and Tauri app (all-in-one) |
 | `make stop` | Stop all running processes |
+| `./bin/caravela-ai run` | Fetch data from services (Terminal 3 - CLI) |
+| `./bin/caravela-ai run --dry-run` | Fetch fake data for testing |
+
+### Development & Testing
+| Command | Description |
+|---------|-------------|
 | `make test` | Run tests |
 | `make test-api` | Test REST API endpoints |
 | `make db-query` | Quick view of database contents |

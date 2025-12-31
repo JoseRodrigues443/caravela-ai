@@ -29,13 +29,13 @@ type GmailIntegration struct {
 
 // GmailMessage represents a Gmail message
 type GmailMessage struct {
-	ID           string    `json:"id"`
-	ThreadID     string    `json:"threadId"`
-	LabelIDs     []string  `json:"labelIds"`
-	Snippet      string    `json:"snippet"`
-	InternalDate string    `json:"internalDate"`
-	Payload      Payload   `json:"payload"`
-	SizeEstimate int       `json:"sizeEstimate"`
+	ID           string   `json:"id"`
+	ThreadID     string   `json:"threadId"`
+	LabelIDs     []string `json:"labelIds"`
+	Snippet      string   `json:"snippet"`
+	InternalDate string   `json:"internalDate"`
+	Payload      Payload  `json:"payload"`
+	SizeEstimate int      `json:"sizeEstimate"`
 }
 
 // Payload represents the message payload
@@ -71,15 +71,15 @@ type Part struct {
 
 // GmailLabel represents a Gmail label
 type GmailLabel struct {
-	ID                      string `json:"id"`
-	Name                    string `json:"name"`
-	MessageListVisibility   string `json:"messageListVisibility"`
-	LabelListVisibility     string `json:"labelListVisibility"`
-	Type                    string `json:"type"`
-	MessagesTotal           int    `json:"messagesTotal"`
-	MessagesUnread          int    `json:"messagesUnread"`
-	ThreadsTotal            int    `json:"threadsTotal"`
-	ThreadsUnread           int    `json:"threadsUnread"`
+	ID                    string `json:"id"`
+	Name                  string `json:"name"`
+	MessageListVisibility string `json:"messageListVisibility"`
+	LabelListVisibility   string `json:"labelListVisibility"`
+	Type                  string `json:"type"`
+	MessagesTotal         int    `json:"messagesTotal"`
+	MessagesUnread        int    `json:"messagesUnread"`
+	ThreadsTotal          int    `json:"threadsTotal"`
+	ThreadsUnread         int    `json:"threadsUnread"`
 }
 
 // GmailThread represents a Gmail thread
@@ -392,7 +392,7 @@ func (g *GmailIntegration) GetMessagesFromGmail(ctx context.Context, maxResults 
 	}
 
 	query := fmt.Sprintf("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=%d", maxResults)
-	
+
 	if labelFilter != "" {
 		query += "&labelIds=" + url.QueryEscape(labelFilter)
 	}
@@ -1016,5 +1016,3 @@ func init() {
 	// Register this integration with the registry
 	integrations.RegisterIntegration("gmail", &GmailIntegration{})
 }
-
-

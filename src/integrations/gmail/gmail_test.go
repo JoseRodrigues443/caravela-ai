@@ -8,7 +8,7 @@ import (
 
 func TestGmailIntegration_GetName(t *testing.T) {
 	integration := NewGmailIntegration("test-gmail")
-	
+
 	if integration.GetName() != "test-gmail" {
 		t.Errorf("Expected name 'test-gmail', got '%s'", integration.GetName())
 	}
@@ -16,7 +16,7 @@ func TestGmailIntegration_GetName(t *testing.T) {
 
 func TestGmailIntegration_GetType(t *testing.T) {
 	integration := NewGmailIntegration("test-gmail")
-	
+
 	if integration.GetType() != "gmail" {
 		t.Errorf("Expected type 'gmail', got '%s'", integration.GetType())
 	}
@@ -396,5 +396,3 @@ func TestGmailIntegration_RegistryInitialization(t *testing.T) {
 		t.Error("Expected Gmail integration to be registered")
 	}
 }
-
-
