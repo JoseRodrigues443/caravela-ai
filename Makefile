@@ -27,6 +27,10 @@ build-go:
 # Build Tauri application
 build-tauri:
 	@echo "🎨 Building Tauri application with Caravela AI branding..."
+	@if [ ! -d "src/ui/node_modules" ]; then \
+		echo "📦 Installing npm dependencies first..."; \
+		cd src/ui && npm install; \
+	fi
 	@cd src/ui && npm run tauri build
 
 build: build-go build-tauri

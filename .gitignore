@@ -43,3 +43,10 @@ pnpm-lock.yaml
 yarn.lock
 caravela-ai
 *.backup
+
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
