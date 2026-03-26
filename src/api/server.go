@@ -10,29 +10,54 @@ import (
 	"net/http"
 	"time"
 
+	"caravela-ai/src/scheduler"
+
 	httpSwagger "github.com/swaggo/http-swagger"
 )
 
 // Server represents the API server
 type Server struct {
-	handler *Handler
-	mux     *http.ServeMux
-	addr    string
-	wsHub   *WebSocketHub
+	handler   *Handler
+	mux       *http.ServeMux
+	addr      string
+	wsHub     *WebSocketHub
+	scheduler *scheduler.Scheduler
+}
+
+// schedulerWSHubWrapper adapts api.WebSocketHub to scheduler.WebSocketHub interface
+type schedulerWSHubWrapper struct {
+	hub *WebSocketHub
+}
+
+func (w *schedulerWSHubWrapper) BroadcastNotification(notification scheduler.NotificationMessage) {
+	if w.hub == nil {
+		return
+	}
+	w.hub.BroadcastNotification(NotificationMessage{
+		Type:      notification.Type,
+		Message:   notification.Message,
+		Data:      notification.Data,
+		Timestamp: notification.Timestamp,
+	})
 }
 
 // NewServer creates a new API server
 func NewServer(repo *database.Repository, store database.DataStore, addr string) *Server {
 	wsHub := NewWebSocketHub()
-	handler := NewHandler(repo, store)
+
+	hubWrapper := &schedulerWSHubWrapper{hub: wsHub}
+	sched := scheduler.NewScheduler(store, hubWrapper, 5)
+
+	handler := NewHandler(repo, store, sched)
 	handler.SetWebSocketHub(wsHub)
 	mux := http.NewServeMux()
 
 	s := &Server{
-		handler: handler,
-		mux:     mux,
-		addr:    addr,
-		wsHub:   wsHub,
+		handler:   handler,
+		mux:       mux,
+		addr:      addr,
+		wsHub:     wsHub,
+		scheduler: sched,
 	}
 
 	s.setupRoutes()
@@ -114,6 +139,11 @@ func (s *Server) Start() error {
 	// Start WebSocket hub
 	go s.wsHub.Run()
 
+	// Start scheduler
+	if err := s.scheduler.Start(context.Background()); err != nil {
+		log.Printf("Warning: Failed to start scheduler: %v", err)
+	}
+
 	// Ensure all existing services have integration settings
 	if err := s.handler.EnsureIntegrationSettings(); err != nil {
 		log.Printf("Warning: Failed to ensure integration settings: %v", err)
@@ -139,6 +169,12 @@ func (s *Server) Start() error {
 func (s *Server) StartWithGracefulShutdown(ctx context.Context) error {
 	// Start WebSocket hub
 	go s.wsHub.Run()
+
+	// Start scheduler
+	if err := s.scheduler.Start(ctx); err != nil {
+		log.Printf("Warning: Failed to start scheduler: %v", err)
+	}
+	defer s.scheduler.Stop()
 
 	// Ensure all existing services have integration settings
 	if err := s.handler.EnsureIntegrationSettings(); err != nil {

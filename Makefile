@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri ollama-install ollama-start ollama-stop ollama-health fetch fetch-dry
+.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri ollama-install ollama-start ollama-stop ollama-health fetch fetch-dry register-fake-services
 
 # Default target
 all: deps build
@@ -186,7 +186,7 @@ ollama-health:
 	fi
 
 # Start development environment (Backend + Frontend with hot reload)
-dev: dev-tools ollama-start fetch-dry
+dev: dev-tools ollama-start register-fake-services fetch-dry
 	@echo "🚀 Starting Caravela AI Development Environment..."
 	@echo ""
 	@echo "Backend (hot reload): http://localhost:8765"
@@ -205,7 +205,7 @@ dev: dev-tools ollama-start fetch-dry
 
 
 # Quick dev target that skips all tool installations
-dev-quick: ollama-start fetch-dry
+dev-quick: ollama-start register-fake-services fetch-dry
 	@echo "🚀 Starting Caravela AI Development Environment (Quick Mode)..."
 	@echo ""
 	@echo "Backend: http://localhost:8765"
@@ -291,6 +291,18 @@ fetch:
 	@echo ""
 	@echo "✅ Data fetch completed! Fresh data is now available in the database."
 
+# Register fake services for development
+register-fake-services:
+	@echo "🛠️  Registering fake services..."
+	@if [ ! -f ./bin/caravela-ai ]; then \
+		echo "❌ Binary not found. Building first..."; \
+		make build-go; \
+	fi
+	@-./bin/caravela-ai register --name "Demo GitHub" --type github --config '{"token":"fake","username":"demo"}' --active >/dev/null 2>&1 || true
+	@-./bin/caravela-ai register --name "Demo Slack" --type slack --config '{"token":"fake","botToken":"fake","userID":"U123456","user_id":"U123456"}' --active >/dev/null 2>&1 || true
+	@-./bin/caravela-ai register --name "Demo Jira" --type jira --config '{"baseURL":"https://demo.atlassian.net","username":"demo@example.com","apiToken":"fake","projectKeys":["DEMO","TEST"]}' --active >/dev/null 2>&1 || true
+	@echo "✅ Fake services registered."
+
 # Fetch fresh data with dry-run (fake data for testing)
 fetch-dry:
 	@echo "🔄 Fetching fresh fake data for testing..."
@@ -300,9 +312,9 @@ fetch-dry:
 		echo "❌ Binary not found. Building first..."; \
 		make build-go; \
 	fi
-	@./bin/caravela-ai run --dry-run --timeout 300
+	@-./bin/caravela-ai run --dry-run --timeout 300 || echo "⚠️  Warning: Fetch completed with errors, continuing..."
 	@echo ""
-	@echo "✅ Fake data fetch completed! Test data is now available in the database."
+	@echo "✅ Fake data fetch process finished."
 
 # Generate Swagger documentation
 swagger:

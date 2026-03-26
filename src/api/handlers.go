@@ -1,9 +1,6 @@
 package api
 
 import (
-	"caravela-ai/src/ai"
-	"caravela-ai/src/core/database"
-	"caravela-ai/src/integrations"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"caravela-ai/src/ai"
+	"caravela-ai/src/core/database"
+	"caravela-ai/src/integrations"
+	"caravela-ai/src/scheduler"
 )
 
 // Handler holds dependencies for API handlers
@@ -21,14 +23,16 @@ type Handler struct {
 	store     database.DataStore
 	aiHandler *AIHandler
 	wsHub     *WebSocketHub
+	scheduler *scheduler.Scheduler
 }
 
 // NewHandler creates a new API handler
-func NewHandler(repo *database.Repository, store database.DataStore) *Handler {
+func NewHandler(repo *database.Repository, store database.DataStore, sched *scheduler.Scheduler) *Handler {
 	return &Handler{
 		repo:      repo,
 		store:     store,
 		aiHandler: NewAIHandler(store),
+		scheduler: sched,
 	}
 }
 
@@ -1492,6 +1496,15 @@ func (h *Handler) TriggerFetch(w http.ResponseWriter, r *http.Request) {
 			Timestamp: time.Now().Format(time.RFC3339),
 		})
 	}
+
+	// Trigger the actual fetch asynchronously
+	go func() {
+		// Create a background context for the async fetch
+		bgCtx := context.Background()
+		if err := h.scheduler.TriggerFetch(bgCtx, serviceID); err != nil {
+			log.Printf("Failed to trigger fetch for service %d: %v", serviceID, err)
+		}
+	}()
 
 	// Return immediate success response - actual fetch happens asynchronously
 	respondJSON(w, http.StatusAccepted, map[string]string{

@@ -433,36 +433,38 @@ pub fn run() {
                 let _ = window.hide();
               } else {
                 // Position window near tray icon
-                if let Ok(tray_icon) = tray.get_by_id("main") {
-                  if let Ok(Some(rect)) = tray_icon.rect() {
+                if let Ok(Some(rect)) = tray.rect() {
                     // Get window size
                     if let Ok(size) = window.outer_size() {
+                      let scale_factor = window.scale_factor().unwrap_or(1.0);
+                      let rect_pos: tauri::PhysicalPosition<i32> = rect.position.to_physical(scale_factor);
+                      let rect_size: tauri::PhysicalSize<u32> = rect.size.to_physical(scale_factor);
+
                       // Calculate position based on OS
                       #[cfg(target_os = "macos")]
                       {
                         // macOS: tray is at top, position window below it
-                        let x = rect.position.x as i32 - (size.width as i32 / 2) + (rect.size.width as i32 / 2);
-                        let y = rect.position.y as i32 + rect.size.height as i32 + 5; // 5px gap
+                        let x = rect_pos.x - (size.width as i32 / 2) + (rect_size.width as i32 / 2);
+                        let y = rect_pos.y + rect_size.height as i32 + 5; // 5px gap
                         let _ = window.set_position(PhysicalPosition::new(x, y));
                       }
                       
                       #[cfg(target_os = "windows")]
                       {
                         // Windows: tray is usually at bottom-right
-                        let x = rect.position.x as i32 - size.width as i32 + rect.size.width as i32;
-                        let y = rect.position.y as i32 - size.height as i32 - 5; // 5px gap above
+                        let x = rect_pos.x - size.width as i32 + rect_size.width as i32;
+                        let y = rect_pos.y - size.height as i32 - 5; // 5px gap above
                         let _ = window.set_position(PhysicalPosition::new(x, y));
                       }
                       
                       #[cfg(target_os = "linux")]
                       {
                         // Linux: tray position varies, default to top-right
-                        let x = rect.position.x as i32 - (size.width as i32 / 2) + (rect.size.width as i32 / 2);
-                        let y = rect.position.y as i32 + rect.size.height as i32 + 5;
+                        let x = rect_pos.x - (size.width as i32 / 2) + (rect_size.width as i32 / 2);
+                        let y = rect_pos.y + rect_size.height as i32 + 5;
                         let _ = window.set_position(PhysicalPosition::new(x, y));
                       }
                     }
-                  }
                 }
                 
                 let _ = window.show();
