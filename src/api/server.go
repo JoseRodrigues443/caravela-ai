@@ -155,9 +155,9 @@ func (s *Server) Start() error {
 	server := &http.Server{
 		Addr:         s.addr,
 		Handler:      handler,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		ReadTimeout:  60 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  120 * time.Second,
 	}
 
 	log.Printf("Starting API server on %s", s.addr)
@@ -187,9 +187,9 @@ func (s *Server) StartWithGracefulShutdown(ctx context.Context) error {
 	server := &http.Server{
 		Addr:         s.addr,
 		Handler:      handler,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		ReadTimeout:  60 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  120 * time.Second,
 	}
 
 	// Channel to listen for errors from the server

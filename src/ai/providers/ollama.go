@@ -99,7 +99,7 @@ func (o *OllamaProvider) Complete(ctx context.Context, req *ai.CompletionRequest
 	}
 
 	// Create HTTP request
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/v1/chat/completions", bytes.NewBuffer(reqBody))
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/api/chat", bytes.NewBuffer(reqBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -172,7 +172,7 @@ func (o *OllamaProvider) StreamComplete(ctx context.Context, req *ai.CompletionR
 		}
 
 		// Create HTTP request
-		httpReq, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/v1/chat/completions", bytes.NewBuffer(reqBody))
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/api/chat", bytes.NewBuffer(reqBody))
 		if err != nil {
 			ch <- &ai.StreamChunk{Content: "", Done: true}
 			return

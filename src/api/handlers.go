@@ -479,51 +479,84 @@ func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get recent notifications to analyze
-	notifications, err := h.repo.GetRecentNotifications(10)
+	// Get open Pull Requests to analyze (max 5)
+	prs, err := h.repo.GetAllPullRequests(5, 0)
 	if err != nil {
-		respondError(w, http.StatusInternalServerError, "Failed to get recent notifications")
-		return
+		log.Printf("Failed to get PRs: %v", err)
 	}
 
-	// Convert notifications to events for AI processing
-	var events []ai.Event
-	for _, notif := range notifications {
-		createdAt, _ := time.Parse(time.RFC3339, notif.CreatedAt)
-		event := ai.Event{
-			Type:        ai.EventType(notif.Type),
-			Source:      notif.Source,
-			Title:       notif.Title,
-			Description: notif.Content,
-			ReceivedAt:  createdAt,
-			Metadata: map[string]interface{}{
-				"notification_id": notif.ID,
-				"is_read":         notif.IsRead,
-			},
+	// Get open Issues to analyze (max 5)
+	issues, err := h.repo.GetAllIssues(5, 0)
+	if err != nil {
+		log.Printf("Failed to get issues: %v", err)
+	}
+
+	// Get recent unread messages to analyze (max 5)
+	messages, err := h.repo.GetAllMessages(5, 0, "")
+	if err != nil {
+		log.Printf("Failed to get messages: %v", err)
+	}
+
+	var promptBuilder strings.Builder
+	promptBuilder.WriteString("Context:\n")
+
+	if len(prs) > 0 {
+		promptBuilder.WriteString(fmt.Sprintf("- %d Open Pull Requests:\n", len(prs)))
+		for _, pr := range prs {
+			promptBuilder.WriteString(fmt.Sprintf("  * [%s] %s\n", pr.Source, pr.Title))
 		}
-		events = append(events, event)
 	}
 
-	// If no events, return a default suggestion
-	if len(events) == 0 {
+	if len(issues) > 0 {
+		promptBuilder.WriteString(fmt.Sprintf("- %d Open Issues:\n", len(issues)))
+		for _, issue := range issues {
+			promptBuilder.WriteString(fmt.Sprintf("  * [%s] %s\n", issue.Source, issue.Title))
+		}
+	}
+
+	if len(messages) > 0 {
+		promptBuilder.WriteString(fmt.Sprintf("- %d Messages:\n", len(messages)))
+		for _, msg := range messages {
+			author := "Someone"
+			if msg.Author != nil {
+				author = msg.Author.DisplayName
+				if author == "" {
+					author = msg.Author.Username
+				}
+			}
+			promptBuilder.WriteString(fmt.Sprintf("  * %s in %s\n", author, msg.Channel))
+		}
+	}
+
+	if promptBuilder.Len() == len("Context:\n") {
 		respondJSON(w, http.StatusOK, map[string]interface{}{
-			"suggestion": "No recent activity to analyze. Connect your integrations to get AI-powered suggestions!",
+			"suggestion": "No recent pending workload. You are all caught up!",
 			"timestamp":  time.Now().Format(time.RFC3339),
 		})
 		return
 	}
 
-	// Process events with AI
+	promptBuilder.WriteString("\nPlease write a single, friendly, concise sentence summarizing what the user has pending to review or analyze. (e.g., 'You have 3 MRs to review, and John left a message'). Do not include any pleasantries or introductory text. Just the summary.")
+
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
-	// Convert to pointers for batch processing
-	eventPointers := make([]*ai.Event, len(events))
-	for i := range events {
-		eventPointers[i] = &events[i]
+	model := "llama3.2:3b"
+	if config := h.aiHandler.aiRouter.GetConfig(); config != nil {
+		model = config.LocalModel
 	}
 
-	results, err := h.aiHandler.eventProcessor.BatchProcessEvents(ctx, eventPointers)
+	req := &ai.CompletionRequest{
+		Model: model,
+		Messages: []ai.Message{
+			{Role: "system", Content: "You are a helpful engineering assistant."},
+			{Role: "user", Content: promptBuilder.String()},
+		},
+		Temperature: 0.7,
+		MaxTokens:   150,
+	}
+
+	resp, err := h.aiHandler.aiRouter.Complete(ctx, req)
 	if err != nil {
 		// Fallback to simple suggestion if AI processing fails
 		respondJSON(w, http.StatusOK, map[string]interface{}{
@@ -534,32 +567,9 @@ func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Generate a summary suggestion from the results
-	var suggestions []string
-	for _, result := range results {
-		if result != nil {
-			for _, suggestion := range result.Suggestions {
-				suggestions = append(suggestions, fmt.Sprintf("%s (%.0f%% confidence)", suggestion.Action, suggestion.Confidence*100))
-			}
-		}
-	}
-
-	// Create a comprehensive suggestion
-	var mainSuggestion string
-	if len(suggestions) > 0 {
-		maxSuggestions := 3
-		if len(suggestions) < maxSuggestions {
-			maxSuggestions = len(suggestions)
-		}
-		mainSuggestion = fmt.Sprintf("Based on your recent activity, I suggest: %s", strings.Join(suggestions[:maxSuggestions], ", "))
-	} else {
-		mainSuggestion = "Your workflow looks good! Consider reviewing pending items for optimal productivity."
-	}
-
 	respondJSON(w, http.StatusOK, map[string]interface{}{
-		"suggestion":      mainSuggestion,
-		"details":         suggestions,
-		"events_analyzed": len(events),
+		"suggestion":      resp.Content,
+		"events_analyzed": len(prs) + len(issues) + len(messages),
 		"timestamp":       time.Now().Format(time.RFC3339),
 	})
 }
