@@ -293,14 +293,16 @@ fetch:
 
 # Register fake services for development
 register-fake-services:
+	@echo "🧹 Cleaning previous database to start from scratch..."
+	@rm -f caravela.db demo.db
 	@echo "🛠️  Registering fake services..."
 	@if [ ! -f ./bin/caravela-ai ]; then \
 		echo "❌ Binary not found. Building first..."; \
 		make build-go; \
 	fi
-	@-./bin/caravela-ai register --name "Demo GitHub" --type github --config '{"token":"fake","username":"demo"}' --active >/dev/null 2>&1 || true
-	@-./bin/caravela-ai register --name "Demo Slack" --type slack --config '{"token":"fake","botToken":"fake","userID":"U123456","user_id":"U123456"}' --active >/dev/null 2>&1 || true
-	@-./bin/caravela-ai register --name "Demo Jira" --type jira --config '{"baseURL":"https://demo.atlassian.net","username":"demo@example.com","apiToken":"fake","projectKeys":["DEMO","TEST"]}' --active >/dev/null 2>&1 || true
+	@-./bin/caravela-ai register --name "Demo GitHub" --type github --config '{"token":"fake","username":"demo","dry_run":true}' --active >/dev/null 2>&1 || true
+	@-./bin/caravela-ai register --name "Demo Slack" --type slack --config '{"token":"fake","botToken":"fake","userID":"U123456","user_id":"U123456","dry_run":true}' --active >/dev/null 2>&1 || true
+	@-./bin/caravela-ai register --name "Demo Jira" --type jira --config '{"baseURL":"https://demo.atlassian.net","username":"demo@example.com","apiToken":"fake","projectKeys":["DEMO","TEST"],"dry_run":true}' --active >/dev/null 2>&1 || true
 	@echo "✅ Fake services registered."
 
 # Fetch fresh data with dry-run (fake data for testing)

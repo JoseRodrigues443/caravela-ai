@@ -363,10 +363,7 @@ func (s *Scheduler) processFetchRequest(ctx context.Context, request FetchReques
 
 // fetchAllData fetches all types of data from an integration
 func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.Integration, result *FetchResult) error {
-	store, err := database.NewStore(nil) // This needs to be fixed to use the actual DB connection
-	if err != nil {
-		return fmt.Errorf("failed to create data store: %w", err)
-	}
+	store := s.store.GetStore()
 
 	// Fetch users
 	log.Printf("👤 Fetching users from %s...", integration.GetName())

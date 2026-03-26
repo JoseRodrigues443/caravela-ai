@@ -156,4 +156,7 @@ type DataStore interface {
 	UpdateIntegrationSettings(settings *IntegrationSettings) error
 	DeleteIntegrationSettings(serviceID int64) error
 	GetIntegrationSettingsForScheduling() ([]IntegrationSettings, error) // Get all enabled settings that need scheduling
+
+	// Generic Store operations
+	GetStore() *Store
 }

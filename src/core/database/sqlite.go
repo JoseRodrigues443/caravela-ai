@@ -717,13 +717,13 @@ func (s *SQLiteStore) DeleteIntegrationSettings(serviceID int64) error {
 
 // GetIntegrationSettingsForScheduling retrieves all enabled integration settings that need scheduling
 func (s *SQLiteStore) GetIntegrationSettingsForScheduling() ([]IntegrationSettings, error) {
-	query := `SELECT is.id, is.service_id, is.fetch_interval, is.enabled, is.custom_settings, 
-			  is.last_fetch_time, is.last_fetch_status, is.last_fetch_error, 
-			  is.created_at, is.updated_at 
-			  FROM integration_settings is
-			  INNER JOIN services s ON is.service_id = s.id
-			  WHERE is.enabled = TRUE AND s.active = TRUE
-			  ORDER BY is.last_fetch_time ASC NULLS FIRST`
+	query := `SELECT iset.id, iset.service_id, iset.fetch_interval, iset.enabled, iset.custom_settings, 
+			  iset.last_fetch_time, iset.last_fetch_status, iset.last_fetch_error, 
+			  iset.created_at, iset.updated_at 
+			  FROM integration_settings iset
+			  INNER JOIN services s ON iset.service_id = s.id
+			  WHERE iset.enabled = TRUE AND s.active = TRUE
+			  ORDER BY iset.last_fetch_time ASC NULLS FIRST`
 
 	rows, err := s.db.Query(query)
 	if err != nil {
