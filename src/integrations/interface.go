@@ -186,11 +186,21 @@ type GenericChannel struct {
 	Metadata    map[string]string `json:"metadata,omitempty"`
 }
 
+// Standard labels for IntegrationSchema.Category (group integrations in the UI).
+const (
+	IntegrationCategoryDevelopment   = "Development"
+	IntegrationCategoryCommunication = "Communication"
+	IntegrationCategoryProjectMgmt   = "Project management"
+	IntegrationCategoryAutomation    = "Automation"
+	IntegrationCategoryAI            = "AI"
+)
+
 // IntegrationSchema defines the configuration schema for an integration
 type IntegrationSchema struct {
 	Type        string                  `json:"type"`
 	Name        string                  `json:"name"`
 	Description string                  `json:"description"`
+	Category    string                  `json:"category"` // UI grouping when many integrations are available
 	Icon        string                  `json:"icon,omitempty"`
 	Fields      []IntegrationField      `json:"fields"`
 	Credentials []IntegrationCredential `json:"credentials"`

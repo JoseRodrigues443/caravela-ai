@@ -940,6 +940,7 @@ func (g *GitLabIntegration) GetSchema() integrations.IntegrationSchema {
 		Type:        "gitlab",
 		Name:        "GitLab",
 		Description: "Connect to GitLab repositories to track merge requests, issues, and project management",
+		Category:    integrations.IntegrationCategoryDevelopment,
 		Fields: []integrations.IntegrationField{
 			{
 				Name:        "username",

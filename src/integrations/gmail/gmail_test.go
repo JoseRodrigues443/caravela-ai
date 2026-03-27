@@ -114,6 +114,10 @@ func TestGmailIntegration_GetSchema(t *testing.T) {
 		t.Errorf("Expected schema name 'Gmail', got '%s'", schema.Name)
 	}
 
+	if schema.Category != integrations.IntegrationCategoryCommunication {
+		t.Errorf("Expected schema category %q, got %q", integrations.IntegrationCategoryCommunication, schema.Category)
+	}
+
 	if len(schema.Fields) == 0 {
 		t.Error("Expected schema to have fields")
 	}

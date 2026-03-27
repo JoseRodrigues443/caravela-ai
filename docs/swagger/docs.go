@@ -2748,6 +2748,10 @@ const docTemplate = `{
         "integrations.IntegrationSchema": {
             "type": "object",
             "properties": {
+                "category": {
+                    "description": "UI grouping label for the integration catalog",
+                    "type": "string"
+                },
                 "credentials": {
                     "type": "array",
                     "items": {

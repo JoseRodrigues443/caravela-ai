@@ -604,6 +604,7 @@ func (s *SlackIntegration) GetSchema() integrations.IntegrationSchema {
 		Type:        "slack",
 		Name:        "Slack",
 		Description: "Connect to Slack workspaces to track messages, channels, and notifications",
+		Category:    integrations.IntegrationCategoryCommunication,
 		Icon:        "slack",
 		Fields: []integrations.IntegrationField{
 			{

@@ -871,6 +871,9 @@ definitions:
     type: object
   integrations.IntegrationSchema:
     properties:
+      category:
+        description: UI grouping label for the integration catalog
+        type: string
       credentials:
         items:
           $ref: '#/definitions/integrations.IntegrationCredential'

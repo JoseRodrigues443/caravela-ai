@@ -162,6 +162,7 @@ func (g *GmailIntegration) GetSchema() integrations.IntegrationSchema {
 		Type:        "gmail",
 		Name:        "Gmail",
 		Description: "Connect to Gmail to track emails, notifications, and messages",
+		Category:    integrations.IntegrationCategoryCommunication,
 		Icon:        "gmail",
 		Fields: []integrations.IntegrationField{
 			{

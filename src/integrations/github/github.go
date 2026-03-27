@@ -158,6 +158,7 @@ func (g *GitHubIntegration) GetSchema() integrations.IntegrationSchema {
 		Type:        "github",
 		Name:        "GitHub",
 		Description: "Connect to GitHub repositories to track issues, pull requests, and notifications",
+		Category:    integrations.IntegrationCategoryDevelopment,
 		Icon:        "github",
 		Fields: []integrations.IntegrationField{
 			{

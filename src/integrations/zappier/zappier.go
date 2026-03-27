@@ -1320,6 +1320,7 @@ func (z *ZapierIntegration) GetSchema() integrations.IntegrationSchema {
 		Type:        "zapier",
 		Name:        "Zapier",
 		Description: "Connect to Zapier to track automations, tasks, and workflows",
+		Category:    integrations.IntegrationCategoryAutomation,
 		Fields: []integrations.IntegrationField{
 			{
 				Name:        "base_url",

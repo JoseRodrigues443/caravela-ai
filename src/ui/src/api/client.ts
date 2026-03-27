@@ -210,6 +210,8 @@ export interface IntegrationSchema {
   type: string;
   name: string;
   description: string;
+  /** Grouping label for the integration catalog (many integrations). */
+  category?: string;
   icon?: string;
   fields: IntegrationField[];
   credentials: IntegrationCredential[];

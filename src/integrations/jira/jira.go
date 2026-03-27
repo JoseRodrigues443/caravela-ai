@@ -177,6 +177,7 @@ func (j *JiraIntegration) GetSchema() integrations.IntegrationSchema {
 		Type:        "jira",
 		Name:        "Jira",
 		Description: "Connect to Jira to track issues, work items, and project management",
+		Category:    integrations.IntegrationCategoryProjectMgmt,
 		Icon:        "jira",
 		Fields: []integrations.IntegrationField{
 			{

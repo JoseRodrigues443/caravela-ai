@@ -84,6 +84,7 @@ func (a *AIIntegration) GetSchema() integrations.IntegrationSchema {
 		Type:        "ai",
 		Name:        "AI",
 		Description: "AI integration for custom prompts and AI-powered actions",
+		Category:    integrations.IntegrationCategoryAI,
 		Icon:        "sparkles",
 		Fields: []integrations.IntegrationField{
 			{
