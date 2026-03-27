@@ -353,7 +353,7 @@ func (s *Scheduler) processFetchRequest(ctx context.Context, request FetchReques
 	log.Printf("✅ %s integration initialized and validated successfully", request.IntegrationType)
 
 	// Perform the actual data fetching
-	if err := s.fetchAllData(ctx, integration, &result); err != nil {
+	if err := s.fetchAllData(ctx, integration, request, &result); err != nil {
 		result.Error = err
 		return result
 	}
@@ -362,12 +362,33 @@ func (s *Scheduler) processFetchRequest(ctx context.Context, request FetchReques
 	return result
 }
 
+// integrationLogLabel is used in fetch logs. Integrations often leave Name unset after Initialize;
+// fall back to the service display name and type so logs never show a bare "from ...".
+func integrationLogLabel(integration integrations.Integration, service *database.Service) string {
+	if n := strings.TrimSpace(integration.GetName()); n != "" {
+		return n
+	}
+	if service != nil {
+		if n := strings.TrimSpace(service.Name); n != "" {
+			return n
+		}
+		if t := strings.TrimSpace(service.Type); t != "" {
+			return t
+		}
+	}
+	if t := strings.TrimSpace(integration.GetType()); t != "" {
+		return t
+	}
+	return "integration"
+}
+
 // fetchAllData fetches all types of data from an integration
-func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.Integration, result *FetchResult) error {
+func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.Integration, request FetchRequest, result *FetchResult) error {
 	store := s.store.GetStore()
+	src := integrationLogLabel(integration, request.Service)
 
 	// Fetch users
-	log.Printf("👤 Fetching users from %s...", integration.GetName())
+	log.Printf("👤 Fetching users from %s", src)
 	users, err := integration.GetUsers(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch users: %w", err)
@@ -382,7 +403,7 @@ func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.I
 	}
 
 	// Fetch issues
-	log.Printf("🎯 Fetching issues from %s...", integration.GetName())
+	log.Printf("🎯 Fetching issues from %s", src)
 	issues, err := integration.GetIssues(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch issues: %w", err)
@@ -397,7 +418,7 @@ func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.I
 	}
 
 	// Fetch pull requests
-	log.Printf("🔄 Fetching pull requests from %s...", integration.GetName())
+	log.Printf("🔄 Fetching pull requests from %s", src)
 	pullRequests, err := integration.GetPullRequests(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch pull requests: %w", err)
@@ -412,7 +433,7 @@ func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.I
 	}
 
 	// Fetch work items
-	log.Printf("📋 Fetching work items from %s...", integration.GetName())
+	log.Printf("📋 Fetching work items from %s", src)
 	workItems, err := integration.GetWorkItems(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch work items: %w", err)
@@ -427,7 +448,7 @@ func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.I
 	}
 
 	// Fetch notifications
-	log.Printf("🔔 Fetching notifications from %s...", integration.GetName())
+	log.Printf("🔔 Fetching notifications from %s", src)
 	notifications, err := integration.GetNotifications(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch notifications: %w", err)
@@ -442,7 +463,7 @@ func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.I
 	}
 
 	// Fetch messages
-	log.Printf("💬 Fetching messages from %s...", integration.GetName())
+	log.Printf("💬 Fetching messages from %s", src)
 	messages, err := integration.GetMessages(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch messages: %w", err)
@@ -458,7 +479,7 @@ func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.I
 	}
 
 	// Fetch channels
-	log.Printf("📺 Fetching channels from %s...", integration.GetName())
+	log.Printf("📺 Fetching channels from %s", src)
 	channels, err := integration.GetChannels(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch channels: %w", err)

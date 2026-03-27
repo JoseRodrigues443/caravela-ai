@@ -301,6 +301,12 @@ export interface IntegrationSettingsSchema {
   customFields: IntegrationSettingsField[];
 }
 
+export interface DevLogsResponse {
+  logs: string;
+  truncated: boolean;
+  total_bytes: number;
+}
+
 class APIClient {
   private readonly baseURL: string;
 
@@ -579,8 +585,21 @@ class APIClient {
   }
 
   // Dev Mode endpoints
-  async getDevLogs(): Promise<{ logs: string }> {
-    return this.request('/api/dev/logs');
+  async getDevLogs(params?: {
+    bytes?: number;
+    lines?: number;
+    max_read?: number;
+  }): Promise<DevLogsResponse> {
+    const qs = new URLSearchParams();
+    if (params?.bytes != null) qs.set('bytes', String(params.bytes));
+    if (params?.lines != null) qs.set('lines', String(params.lines));
+    if (params?.max_read != null) qs.set('max_read', String(params.max_read));
+    const q = qs.toString();
+    return this.request(`/api/dev/logs${q ? `?${q}` : ''}`);
+  }
+
+  async deleteDevLogs(): Promise<{ message: string }> {
+    return this.request('/api/dev/logs', { method: 'DELETE' });
   }
 
   async getDevTables(): Promise<{ tables: string[] }> {

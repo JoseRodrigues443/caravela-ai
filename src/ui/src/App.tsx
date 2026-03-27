@@ -226,14 +226,19 @@ function AppContent() {
           Integrations
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('settings')}
-          className={`px-4 py-3 text-sm font-medium transition-all ${
+          title="Settings"
+          aria-label="Settings"
+          className={`px-4 py-3 transition-all ${
             activeTab === 'settings'
               ? 'text-caravela-teal border-b-2 border-caravela-teal'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          Settings
+          <svg viewBox={icons.Settings.viewBox} fill="currentColor" className="w-5 h-5">
+            <path d={icons.Settings.path} />
+          </svg>
         </button>
         <button
           onClick={() => setActiveTab('dev')}

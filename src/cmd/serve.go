@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -11,6 +10,7 @@ import (
 
 	"caravela-ai/src/api"
 	"caravela-ai/src/core/database"
+	"caravela-ai/src/pkg/applog"
 
 	// Import Swagger docs
 	_ "caravela-ai/docs/swagger"
@@ -44,15 +44,7 @@ func init() {
 }
 
 func runServer() error {
-	// Set up file logging
-	logFile, err := os.OpenFile("caravela-ai.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
-	if err == nil {
-		// Do not defer close because we want it to stay open for the lifetime of the process
-		multiWriter := io.MultiWriter(os.Stdout, logFile)
-		log.SetOutput(multiWriter)
-	} else {
-		log.Printf("Warning: Failed to open log file caravela-ai.log: %v\n", err)
-	}
+	_ = applog.Init()
 
 	// Initialize database
 	db, err := database.OpenDB(databasePath)

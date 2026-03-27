@@ -1,26 +1,91 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
-	"os"
+	"strconv"
+
+	"caravela-ai/src/pkg/applog"
 )
 
 // GetDevLogs handles GET /api/dev/logs
+//
+// Query parameters:
+//   - bytes: max tail size in bytes when not using line mode (default 512KiB, capped at 4MiB)
+//   - lines: if > 0, return the last N lines instead of a byte tail (capped at 50k lines)
+//   - max_read: when using lines, max bytes to scan from EOF (default 2MiB, capped at 4MiB)
 func (h *Handler) GetDevLogs(w http.ResponseWriter, r *http.Request) {
-	logFile := "caravela-ai.log"
-	data, err := os.ReadFile(logFile)
+	q := r.URL.Query()
+	lines, err := applog.ParseTailLines(q.Get("lines"))
 	if err != nil {
-		if os.IsNotExist(err) {
-			respondJSON(w, http.StatusOK, map[string]string{"logs": "No logs available yet. Make sure caravela-ai.log is created."})
-			return
-		}
+		respondError(w, http.StatusBadRequest, "Invalid lines: "+err.Error())
+		return
+	}
+	maxBytes, err := applog.ParseTailBytes(q.Get("bytes"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid bytes: "+err.Error())
+		return
+	}
+	maxRead, err := parseTailMaxRead(q.Get("max_read"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid max_read: "+err.Error())
+		return
+	}
+
+	var data []byte
+	var truncated bool
+	if lines > 0 {
+		data, truncated, err = applog.ReadTailLines(lines, maxRead)
+	} else {
+		data, truncated, err = applog.ReadTail(maxBytes)
+	}
+	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to read logs: "+err.Error())
 		return
 	}
 
-	respondJSON(w, http.StatusOK, map[string]string{
-		"logs": string(data),
+	totalBytes, err := applog.FileSize()
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to stat log file: "+err.Error())
+		return
+	}
+
+	logs := string(data)
+	if logs == "" && totalBytes == 0 {
+		logs = "No logs available yet. Make sure the server has created " + applog.DefaultFilename + "."
+	}
+
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"logs":        logs,
+		"truncated":   truncated,
+		"total_bytes": totalBytes,
 	})
+}
+
+func parseTailMaxRead(s string) (int64, error) {
+	if s == "" {
+		return applog.MaxReadForLines, nil
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("must be non-negative")
+	}
+	if n == 0 {
+		return applog.MaxReadForLines, nil
+	}
+	return n, nil
+}
+
+// DeleteDevLogs handles DELETE /api/dev/logs — removes the active log and rotated backups, then recreates an empty log.
+func (h *Handler) DeleteDevLogs(w http.ResponseWriter, r *http.Request) {
+	if err := applog.Clear(); err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to clear logs: "+err.Error())
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]string{"message": "Log files deleted."})
 }
 
 // GetDevTables handles GET /api/dev/tables

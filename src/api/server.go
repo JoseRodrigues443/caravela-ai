@@ -132,6 +132,7 @@ func (s *Server) setupRoutes() {
 
 	// Dev Mode endpoints
 	s.mux.HandleFunc("GET /api/dev/logs", s.handler.GetDevLogs)
+	s.mux.HandleFunc("DELETE /api/dev/logs", s.handler.DeleteDevLogs)
 	s.mux.HandleFunc("GET /api/dev/tables", s.handler.GetDevTables)
 	s.mux.HandleFunc("GET /api/dev/dataset/{table}", s.handler.GetDevTableData)
 
