@@ -26,6 +26,8 @@ func (s *SlackIntegration) ToGenericMessage(msg SlackMessage) integrations.Gener
 		CreatedAt: msg.CreatedAt.Format(time.RFC3339),
 		Channel:   msg.Channel,
 		ThreadID:  msg.ThreadTS,
+		Source:    "slack",
+		Type:      "message",
 		Metadata: map[string]string{
 			"source":      "slack",
 			"has_mention": strconv.FormatBool(msg.HasMention),

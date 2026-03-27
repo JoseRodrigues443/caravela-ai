@@ -20,7 +20,9 @@ func GenerateFakeUsers(count int) []integrations.GenericUser {
 			AvatarURL:   faker.URL(),
 			Status:      randomStatus(),
 			Metadata: map[string]string{
-				"fake": "true",
+				"fake":   "true",
+				"source": "caravela",
+				"type":   "system",
 			},
 		}
 	}
@@ -543,6 +545,8 @@ func GenerateFakeMessages(count int, source string) []integrations.GenericMessag
 			CreatedAt: time.Now().Add(-time.Duration(i*2) * time.Hour).Format(time.RFC3339),
 			UpdatedAt: time.Now().Add(-time.Duration(i) * time.Hour).Format(time.RFC3339),
 			Channel:   template.channel,
+			Source:    "caravela",
+			Type:      "system",
 			Reactions: template.reactions,
 			Metadata: map[string]string{
 				"fake": "true",

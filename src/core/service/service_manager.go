@@ -181,6 +181,7 @@ func (m *Manager) storeCollectedData(result pipeline.CollectedData) error {
 		}
 	case pipeline.TypeMessage:
 		if message, ok := result.Data.(*integrations.GenericMessage); ok {
+			integrations.NormalizeMessageForStorage(message, result.Source)
 			return m.store.StoreMessage(message)
 		}
 	case pipeline.TypeChannel:

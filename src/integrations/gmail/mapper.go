@@ -128,6 +128,8 @@ func (g *GmailIntegration) ToGenericMessage(msg GmailMessage) integrations.Gener
 		UpdatedAt:   createdAt,
 		Channel:     channel,
 		ThreadID:    msg.ThreadID,
+		Source:      "gmail",
+		Type:        "email",
 		Attachments: attachments,
 		Metadata: map[string]string{
 			"from":    from,

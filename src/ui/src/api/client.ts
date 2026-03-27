@@ -131,6 +131,10 @@ export interface GenericMessage {
   updatedAt?: string;
   channel?: string;
   threadId?: string;
+  /** Integration origin (e.g. slack); internal/demo data uses "caravela" */
+  source?: string;
+  /** e.g. message, email; internal/demo uses "system" */
+  type?: string;
   attachments?: Attachment[];
   reactions?: Reaction[];
   metadata?: Record<string, string>;
@@ -568,6 +572,33 @@ class APIClient {
     return this.request(`/api/services/${serviceId}/fetch`, {
       method: 'POST',
     });
+  }
+
+  // Dev Mode endpoints
+  async getDevLogs(): Promise<{ logs: string }> {
+    return this.request('/api/dev/logs');
+  }
+
+  async getDevTables(): Promise<{ tables: string[] }> {
+    return this.request('/api/dev/tables');
+  }
+
+  async getDevTableData(
+    table: string,
+    limit: number = 50,
+    offset: number = 0,
+    filters?: { type?: string; source?: string; created_at_after?: string; created_at_before?: string }
+  ): Promise<PaginatedResponse<any>> {
+    const params = new URLSearchParams({
+      limit: limit.toString(),
+      offset: offset.toString(),
+    });
+    if (filters?.type) params.append('type', filters.type);
+    if (filters?.source) params.append('source', filters.source);
+    if (filters?.created_at_after) params.append('created_at_after', filters.created_at_after);
+    if (filters?.created_at_before) params.append('created_at_before', filters.created_at_before);
+    
+    return this.request(`/api/dev/dataset/${encodeURIComponent(table)}?${params}`);
   }
 }
 

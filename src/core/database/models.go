@@ -159,4 +159,8 @@ type DataStore interface {
 
 	// Generic Store operations
 	GetStore() *Store
+
+	// Dev Mode operations
+	GetTables() ([]string, error)
+	GetTableData(tableName string, limit, offset int, filters map[string]string) ([]map[string]interface{}, error)
 }

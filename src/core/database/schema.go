@@ -52,6 +52,14 @@ func InitializeSchema(db *sql.DB) error {
 		return fmt.Errorf("failed to create messages table: %w", err)
 	}
 
+	if err := migrateMessagesSourceType(db); err != nil {
+		return fmt.Errorf("failed to migrate messages source/type: %w", err)
+	}
+
+	if err := migrateIntegrationUsersFakeSource(db); err != nil {
+		return fmt.Errorf("failed to migrate integration_users fake source: %w", err)
+	}
+
 	// Create channels table
 	if err := createChannelsTable(db); err != nil {
 		return fmt.Errorf("failed to create channels table: %w", err)
@@ -257,11 +265,51 @@ func createMessagesTable(db *sql.DB) error {
 		author_id TEXT,
 		channel TEXT,
 		thread_id TEXT,
+		source TEXT,
+		"type" TEXT,
 		metadata TEXT, -- JSON string
 		created_at TIMESTAMP NOT NULL,
 		updated_at TIMESTAMP,
 		FOREIGN KEY (author_id) REFERENCES integration_users(id)
 	)`)
+	return err
+}
+
+// migrateMessagesSourceType adds source/type columns for databases created before those fields existed.
+func migrateMessagesSourceType(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name='source'`).Scan(&n); err != nil {
+		return fmt.Errorf("pragma messages.source: %w", err)
+	}
+	if n > 0 {
+		return nil
+	}
+	if _, err := db.Exec(`ALTER TABLE messages ADD COLUMN source TEXT`); err != nil {
+		return fmt.Errorf("add messages.source: %w", err)
+	}
+	if _, err := db.Exec(`ALTER TABLE messages ADD COLUMN "type" TEXT`); err != nil {
+		return fmt.Errorf("add messages.type: %w", err)
+	}
+	// Internal/demo rows (not real integration data)
+	if _, err := db.Exec(`
+		UPDATE messages
+		SET source = 'caravela', type = 'system'
+		WHERE (metadata LIKE '%"fake":"true"%' OR metadata LIKE '%"fake": "true"%')
+		  AND (source IS NULL OR TRIM(source) = '')
+	`); err != nil {
+		return fmt.Errorf("backfill messages source/type: %w", err)
+	}
+	return nil
+}
+
+// migrateIntegrationUsersFakeSource sets source for internal demo users that had no integration origin.
+func migrateIntegrationUsersFakeSource(db *sql.DB) error {
+	_, err := db.Exec(`
+		UPDATE integration_users
+		SET source = 'caravela'
+		WHERE (source IS NULL OR TRIM(source) = '')
+		  AND (metadata LIKE '%"fake":"true"%' OR metadata LIKE '%"fake": "true"%')
+	`)
 	return err
 }
 

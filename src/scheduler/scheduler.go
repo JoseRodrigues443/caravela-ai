@@ -450,6 +450,7 @@ func (s *Scheduler) fetchAllData(ctx context.Context, integration integrations.I
 	log.Printf("📊 Retrieved %d messages", len(messages))
 
 	for _, message := range messages {
+		integrations.NormalizeMessageForStorage(&message, integration.GetType())
 		if err := store.StoreMessage(&message); err != nil {
 			log.Printf("❌ Failed to store message %s: %v", message.ID, err)
 		}

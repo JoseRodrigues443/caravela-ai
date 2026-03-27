@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -762,4 +764,280 @@ func (s *SQLiteStore) GetIntegrationSettingsForScheduling() ([]IntegrationSettin
 	}
 
 	return settings, nil
+}
+
+// Dev Mode operations
+func (s *SQLiteStore) GetTables() ([]string, error) {
+	query := "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query tables: %w", err)
+	}
+	defer rows.Close()
+
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("failed to scan table name: %w", err)
+		}
+		tables = append(tables, name)
+	}
+
+	return tables, nil
+}
+
+const devAllMaxRowsPerTable = 5000
+
+func validateDevTableName(tableName string) error {
+	if tableName == "" {
+		return fmt.Errorf("invalid table name")
+	}
+	for _, c := range tableName {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+			return fmt.Errorf("invalid table name")
+		}
+	}
+	return nil
+}
+
+// sqliteQuoteIdent wraps a table or column name for use in SQLite SQL (reserved words like "all").
+func sqliteQuoteIdent(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+func (s *SQLiteStore) tableColumnSet(tableName string) (map[string]bool, error) {
+	if err := validateDevTableName(tableName); err != nil {
+		return nil, err
+	}
+	pragmaRows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", sqliteQuoteIdent(tableName)))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read table columns: %w", err)
+	}
+	defer pragmaRows.Close()
+
+	cols := make(map[string]bool)
+	for pragmaRows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := pragmaRows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return nil, fmt.Errorf("failed to scan pragma: %w", err)
+		}
+		cols[strings.ToLower(name)] = true
+	}
+	return cols, pragmaRows.Err()
+}
+
+// matchesSyntheticTypeFilter matches a user "type" filter to a table that has no `type` column (e.g. issues → "issue").
+func matchesSyntheticTypeFilter(tableName, filter string) bool {
+	f := strings.TrimSpace(strings.ToLower(filter))
+	t := strings.TrimSpace(strings.ToLower(tableName))
+	if f == "" {
+		return true
+	}
+	if f == t {
+		return true
+	}
+	if strings.TrimSuffix(t, "s") == f {
+		return true
+	}
+	if strings.TrimSuffix(f, "s") == t {
+		return true
+	}
+	tf := strings.ReplaceAll(t, "_", "")
+	ff := strings.ReplaceAll(f, "_", "")
+	if tf == ff {
+		return true
+	}
+	if strings.TrimSuffix(tf, "s") == ff {
+		return true
+	}
+	if strings.TrimSuffix(ff, "s") == tf {
+		return true
+	}
+	return false
+}
+
+func appendDevFilters(cols map[string]bool, tableName string, filters map[string]string) (conditions []string, args []interface{}, skipTable bool) {
+	if val := strings.TrimSpace(filters["type"]); val != "" {
+		if cols["type"] {
+			conditions = append(conditions, `"type" = ?`)
+			args = append(args, val)
+		} else if !matchesSyntheticTypeFilter(tableName, val) {
+			return nil, nil, true
+		}
+	}
+	if val := strings.TrimSpace(filters["source"]); val != "" {
+		if !cols["source"] {
+			return nil, nil, true
+		}
+		conditions = append(conditions, "source = ?")
+		args = append(args, val)
+	}
+	if val := strings.TrimSpace(filters["created_at_after"]); val != "" {
+		if !cols["created_at"] {
+			return nil, nil, true
+		}
+		conditions = append(conditions, "created_at >= ?")
+		args = append(args, val)
+	}
+	if val := strings.TrimSpace(filters["created_at_before"]); val != "" {
+		if !cols["created_at"] {
+			return nil, nil, true
+		}
+		conditions = append(conditions, "created_at <= ?")
+		args = append(args, val)
+	}
+	return conditions, args, false
+}
+
+func devRowCreatedAt(m map[string]interface{}) time.Time {
+	v, ok := m["created_at"]
+	if !ok || v == nil {
+		return time.Time{}
+	}
+	var s string
+	switch t := v.(type) {
+	case time.Time:
+		return t
+	case string:
+		s = t
+	case []byte:
+		s = string(t)
+	default:
+		s = fmt.Sprint(v)
+	}
+	for _, layout := range []string{time.RFC3339, time.RFC3339Nano, "2006-01-02 15:04:05", "2006-01-02T15:04:05.999999999Z07:00"} {
+		if tt, err := time.Parse(layout, s); err == nil {
+			return tt
+		}
+	}
+	return time.Time{}
+}
+
+func scanSQLRowsToMaps(rows *sql.Rows) ([]map[string]interface{}, error) {
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get columns: %w", err)
+	}
+	var result []map[string]interface{}
+	for rows.Next() {
+		columns := make([]interface{}, len(cols))
+		columnPointers := make([]interface{}, len(cols))
+		for i := range columns {
+			columnPointers[i] = &columns[i]
+		}
+		if err := rows.Scan(columnPointers...); err != nil {
+			return nil, fmt.Errorf("failed to scan row: %w", err)
+		}
+		rowMap := make(map[string]interface{})
+		for i, colName := range cols {
+			val := columnPointers[i].(*interface{})
+			if val != nil && *val != nil {
+				if b, ok := (*val).([]byte); ok {
+					rowMap[colName] = string(b)
+				} else {
+					rowMap[colName] = *val
+				}
+			} else {
+				rowMap[colName] = nil
+			}
+		}
+		result = append(result, rowMap)
+	}
+	return result, rows.Err()
+}
+
+func (s *SQLiteStore) getAllTablesMergedData(limit, offset int, filters map[string]string) ([]map[string]interface{}, error) {
+	tables, err := s.GetTables()
+	if err != nil {
+		return nil, err
+	}
+	var merged []map[string]interface{}
+	for _, t := range tables {
+		cols, err := s.tableColumnSet(t)
+		if err != nil {
+			continue
+		}
+		conds, args, skip := appendDevFilters(cols, t, filters)
+		if skip {
+			continue
+		}
+		whereClause := ""
+		if len(conds) > 0 {
+			whereClause = " WHERE " + strings.Join(conds, " AND ")
+		}
+		orderClause := ""
+		if cols["created_at"] {
+			orderClause = " ORDER BY created_at DESC"
+		}
+		q := fmt.Sprintf("SELECT * FROM %s%s%s LIMIT ? OFFSET ?", sqliteQuoteIdent(t), whereClause, orderClause)
+		args = append(args, devAllMaxRowsPerTable, 0)
+		rows, err := s.db.Query(q, args...)
+		if err != nil {
+			continue
+		}
+		batch, err := scanSQLRowsToMaps(rows)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range batch {
+			row["_entity"] = t
+			merged = append(merged, row)
+		}
+	}
+	sort.SliceStable(merged, func(i, j int) bool {
+		ti := devRowCreatedAt(merged[i])
+		tj := devRowCreatedAt(merged[j])
+		if ti.Equal(tj) {
+			return false
+		}
+		if ti.IsZero() {
+			return false
+		}
+		if tj.IsZero() {
+			return true
+		}
+		return ti.After(tj)
+	})
+	if offset >= len(merged) {
+		return []map[string]interface{}{}, nil
+	}
+	end := offset + limit
+	if end > len(merged) {
+		end = len(merged)
+	}
+	return merged[offset:end], nil
+}
+
+func (s *SQLiteStore) GetTableData(tableName string, limit, offset int, filters map[string]string) ([]map[string]interface{}, error) {
+	if strings.EqualFold(tableName, "all") {
+		return s.getAllTablesMergedData(limit, offset, filters)
+	}
+	cols, err := s.tableColumnSet(tableName)
+	if err != nil {
+		return nil, err
+	}
+	conds, args, skip := appendDevFilters(cols, tableName, filters)
+	if skip {
+		return []map[string]interface{}{}, nil
+	}
+	whereClause := ""
+	if len(conds) > 0 {
+		whereClause = " WHERE " + strings.Join(conds, " AND ")
+	}
+	orderClause := ""
+	if cols["created_at"] {
+		orderClause = " ORDER BY created_at DESC"
+	}
+	q := fmt.Sprintf("SELECT * FROM %s%s%s LIMIT ? OFFSET ?", sqliteQuoteIdent(tableName), whereClause, orderClause)
+	args = append(args, limit, offset)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query table data: %w", err)
+	}
+	return scanSQLRowsToMaps(rows)
 }

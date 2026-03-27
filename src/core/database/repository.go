@@ -445,7 +445,7 @@ func (r *Repository) GetRecentNotifications(limit int) ([]integrations.GenericNo
 // GetAllMessages retrieves all messages from the database
 func (r *Repository) GetAllMessages(limit, offset int, channelID string) ([]integrations.GenericMessage, error) {
 	query := `
-		SELECT id, content, author_id, channel, thread_id, metadata, created_at, updated_at
+		SELECT id, content, author_id, channel, thread_id, source, "type", metadata, created_at, updated_at
 		FROM messages`
 
 	args := []interface{}{}
@@ -467,6 +467,7 @@ func (r *Repository) GetAllMessages(limit, offset int, channelID string) ([]inte
 	for rows.Next() {
 		var msg integrations.GenericMessage
 		var authorID sql.NullString
+		var source, msgType sql.NullString
 		var metadataJSON []byte
 		var createdAt, updatedAt time.Time
 
@@ -476,6 +477,8 @@ func (r *Repository) GetAllMessages(limit, offset int, channelID string) ([]inte
 			&authorID,
 			&msg.Channel,
 			&msg.ThreadID,
+			&source,
+			&msgType,
 			&metadataJSON,
 			&createdAt,
 			&updatedAt,
@@ -486,6 +489,12 @@ func (r *Repository) GetAllMessages(limit, offset int, channelID string) ([]inte
 
 		msg.CreatedAt = createdAt.Format(time.RFC3339)
 		msg.UpdatedAt = updatedAt.Format(time.RFC3339)
+		if source.Valid {
+			msg.Source = source.String
+		}
+		if msgType.Valid {
+			msg.Type = msgType.String
+		}
 
 		// Unmarshal metadata
 		if len(metadataJSON) > 0 {

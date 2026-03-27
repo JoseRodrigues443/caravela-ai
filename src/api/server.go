@@ -130,6 +130,11 @@ func (s *Server) setupRoutes() {
 	// Manual fetch trigger endpoint
 	s.mux.HandleFunc("POST /api/services/{id}/fetch", s.handler.TriggerFetch)
 
+	// Dev Mode endpoints
+	s.mux.HandleFunc("GET /api/dev/logs", s.handler.GetDevLogs)
+	s.mux.HandleFunc("GET /api/dev/tables", s.handler.GetDevTables)
+	s.mux.HandleFunc("GET /api/dev/dataset/{table}", s.handler.GetDevTableData)
+
 	// WebSocket endpoint for real-time notifications
 	s.mux.HandleFunc("GET /api/ws", s.wsHub.HandleWebSocket)
 }

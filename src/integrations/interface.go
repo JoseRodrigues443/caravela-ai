@@ -87,6 +87,8 @@ type GenericMessage struct {
 	UpdatedAt   string            `json:"updatedAt,omitempty"`
 	Channel     string            `json:"channel,omitempty"`
 	ThreadID    string            `json:"threadId,omitempty"`
+	Source      string            `json:"source,omitempty"` // e.g. "slack", "gmail"; internal/demo uses "caravela"
+	Type        string            `json:"type,omitempty"`   // e.g. "message", "email"; internal/demo uses "system"
 	Attachments []Attachment      `json:"attachments,omitempty"`
 	Reactions   []Reaction        `json:"reactions,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
@@ -300,4 +302,32 @@ type ActionResult struct {
 	Error     string                 `json:"error,omitempty"`     // Error message if success is false
 	EntityID  string                 `json:"entityId,omitempty"`  // ID of created/updated entity if applicable
 	EntityURL string                 `json:"entityUrl,omitempty"` // URL of created/updated entity if applicable
+}
+
+// NormalizeMessageForStorage sets source/type for persisted messages.
+// Internal demo data (metadata fake) uses source "caravela" and type "system".
+// Integration-backed messages use integrationSource when Source is empty (e.g. "slack", "gmail").
+func NormalizeMessageForStorage(msg *GenericMessage, integrationSource string) {
+	if msg == nil {
+		return
+	}
+	isFake := msg.Metadata != nil && msg.Metadata["fake"] == "true"
+	if isFake {
+		if msg.Source == "" {
+			msg.Source = "caravela"
+		}
+		if msg.Type == "" {
+			msg.Type = "system"
+		}
+		return
+	}
+	if integrationSource == "" {
+		return
+	}
+	if msg.Source == "" {
+		msg.Source = integrationSource
+	}
+	if msg.Type == "" {
+		msg.Type = "message"
+	}
 }

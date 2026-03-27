@@ -92,6 +92,8 @@ func (z *ZapierIntegration) ToGenericMessage(task ZapierTask) integrations.Gener
 		ID:        task.ID,
 		Content:   content,
 		CreatedAt: task.ExecutedAt.Format(time.RFC3339),
+		Source:    "zapier",
+		Type:      "task",
 		Metadata: map[string]string{
 			"source":       "zapier",
 			"zap_id":       task.ZapID,

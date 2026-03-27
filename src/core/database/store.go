@@ -382,6 +382,8 @@ func (s *Store) StoreNotification(notification *integrations.GenericNotification
 
 // StoreMessage stores a generic message in the database
 func (s *Store) StoreMessage(message *integrations.GenericMessage) error {
+	integrations.NormalizeMessageForStorage(message, "")
+
 	metadata, err := json.Marshal(message.Metadata)
 	if err != nil {
 		return fmt.Errorf("failed to marshal metadata: %w", err)
@@ -409,10 +411,12 @@ func (s *Store) StoreMessage(message *integrations.GenericMessage) error {
 	}()
 
 	query := `
-		INSERT INTO messages (id, content, author_id, channel, thread_id, metadata, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO messages (id, content, author_id, channel, thread_id, source, "type", metadata, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			content = excluded.content,
+			source = excluded.source,
+			"type" = excluded."type",
 			metadata = excluded.metadata,
 			updated_at = excluded.updated_at`
 
@@ -431,6 +435,8 @@ func (s *Store) StoreMessage(message *integrations.GenericMessage) error {
 		authorID,
 		message.Channel,
 		message.ThreadID,
+		message.Source,
+		message.Type,
 		metadata,
 		createdAt,
 		updatedAt,

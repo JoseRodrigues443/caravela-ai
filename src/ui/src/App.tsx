@@ -6,6 +6,7 @@ import { apiClient, GenericNotification, AISuggestion, Service } from './api/cli
 import { IntegrationSelector } from './components/IntegrationSelector';
 import { IntegrationsList } from './components/IntegrationsList';
 import { AISettings } from './components/AISettings';
+import { DevMode } from './components/DevMode';
 import { NotificationProvider, useNotifications } from './context/NotificationContext';
 
 // Extend Window interface for Tauri
@@ -232,6 +233,19 @@ function AppContent() {
           }`}
         >
           Settings
+        </button>
+        <button
+          onClick={() => setActiveTab('dev')}
+          title="Dev Mode"
+          className={`px-4 py-3 transition-all ${
+            activeTab === 'dev'
+              ? 'text-caravela-teal border-b-2 border-caravela-teal'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <svg viewBox={icons.Code.viewBox} fill="currentColor" className="w-5 h-5">
+            <path d={icons.Code.path} />
+          </svg>
         </button>
       </div>
 
@@ -555,6 +569,10 @@ function AppContent() {
               )}
             </div>
           </div>
+        )}
+
+        {activeTab === 'dev' && (
+          <DevMode />
         )}
       </div>
 
