@@ -44,9 +44,9 @@ func (h *Handler) GetDevLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	totalBytes, err := applog.FileSize()
+	totalBytes, err := applog.TotalLogBytes()
 	if err != nil {
-		respondError(w, http.StatusInternalServerError, "Failed to stat log file: "+err.Error())
+		respondError(w, http.StatusInternalServerError, "Failed to stat log files: "+err.Error())
 		return
 	}
 

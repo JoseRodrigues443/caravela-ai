@@ -70,6 +70,8 @@ func runServer() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	go applog.StartAutoClearLoop(ctx)
+
 	// Start server with graceful shutdown
 	if err := server.StartWithGracefulShutdown(ctx); err != nil {
 		return fmt.Errorf("server stopped: %w", err)

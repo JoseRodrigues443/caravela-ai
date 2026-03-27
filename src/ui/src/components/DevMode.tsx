@@ -27,6 +27,14 @@ function formatFilterLabel(value: string) {
   return value.replace(/_/g, ' ');
 }
 
+function formatBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  const kb = n / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KiB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(1)} MiB`;
+}
+
 export function DevMode() {
   const [activeTab, setActiveTab] = useState<'logs' | 'dataset'>('dataset');
   
@@ -34,6 +42,9 @@ export function DevMode() {
   const [logs, setLogs] = useState<string>('Loading logs...');
   const logsEndRef = useRef<HTMLDivElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [logsTruncated, setLogsTruncated] = useState(false);
+  const [logTotalBytes, setLogTotalBytes] = useState(0);
+  const [clearingLogs, setClearingLogs] = useState(false);
 
   // Dataset State
   const [tables, setTables] = useState<string[]>([]);
@@ -59,6 +70,8 @@ export function DevMode() {
         try {
           const res = await apiClient.getDevLogs();
           setLogs(res.logs || 'No logs available yet. Make sure caravela-ai.log is created.');
+          setLogsTruncated(res.truncated ?? false);
+          setLogTotalBytes(res.total_bytes ?? 0);
         } catch (error) {
           console.error("Failed to fetch logs:", error);
           setLogs("Error fetching logs.");
@@ -69,6 +82,22 @@ export function DevMode() {
     }
     return () => clearInterval(interval);
   }, [activeTab]);
+
+  const handleClearLogs = async () => {
+    if (!window.confirm('Delete all log files (including rotated backups)?')) return;
+    setClearingLogs(true);
+    try {
+      await apiClient.deleteDevLogs();
+      setLogs('Logs cleared. New output will appear here.');
+      setLogsTruncated(false);
+      setLogTotalBytes(0);
+    } catch (error) {
+      console.error('Failed to clear logs:', error);
+      setLogs('Error clearing logs.');
+    } finally {
+      setClearingLogs(false);
+    }
+  };
 
   // Autoscroll logs
   useEffect(() => {
@@ -242,16 +271,34 @@ export function DevMode() {
       <div className="flex-1 overflow-hidden px-4 pb-4">
         {activeTab === 'logs' && (
           <div className="h-full flex flex-col bg-[#0d1117] rounded-lg border border-border p-2">
-            <div className="flex justify-end p-2 border-b border-border/50 mb-2">
-              <label className="flex items-center text-xs text-muted-foreground cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  className="mr-2"
-                  checked={autoScroll}
-                  onChange={(e) => setAutoScroll(e.target.checked)}
-                />
-                Auto-scroll
-              </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2 border-b border-border/50 mb-2">
+              <div className="text-xs text-muted-foreground min-w-0">
+                {logTotalBytes > 0 && (
+                  <span>Logs on disk: {formatBytes(logTotalBytes)}</span>
+                )}
+                {logsTruncated && (
+                  <span className="text-amber-500/90 ml-2">Preview truncated (older logs omitted).</span>
+                )}
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleClearLogs}
+                  disabled={clearingLogs}
+                  className="px-3 py-1 text-xs rounded-md border border-border bg-[#0d1117] hover:bg-muted text-foreground disabled:opacity-50 transition-colors"
+                >
+                  {clearingLogs ? 'Clearing…' : 'Clear logs'}
+                </button>
+                <label className="flex items-center text-xs text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mr-2"
+                    checked={autoScroll}
+                    onChange={(e) => setAutoScroll(e.target.checked)}
+                  />
+                  Auto-scroll
+                </label>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto font-mono text-xs text-gray-300 p-2 break-all whitespace-pre-wrap">
               {logs}
