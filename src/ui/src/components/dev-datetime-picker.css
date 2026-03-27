@@ -1,0 +1,222 @@
+/* Dark theme overrides for react-datepicker (base stylesheet imported in DevDatetimePicker.tsx) */
+
+.caravela-datepicker-popper {
+  z-index: 10000 !important;
+}
+
+.caravela-datepicker-popper .react-datepicker {
+  font-family: inherit;
+  font-size: 0.8125rem;
+  background-color: #0d1117;
+  color: #e6edf3;
+  border: 1px solid hsl(217.2 32.6% 22%);
+  border-radius: 0.5rem;
+  box-shadow:
+    0 10px 40px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(44, 165, 141, 0.12);
+  overflow: visible;
+}
+
+/* Breathing room so day cells aren’t flush against the popover edge */
+.caravela-datepicker-popper .react-datepicker__month-container {
+  padding-left: 0.45rem;
+  padding-right: 0.2rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__month {
+  margin: 0.45rem 0.35rem 0.5rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__triangle {
+  display: none;
+}
+
+.caravela-datepicker-popper .react-datepicker__header {
+  background-color: #161b22;
+  border-bottom: 1px solid hsl(217.2 32.6% 22%);
+  border-top-left-radius: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__header:not(.react-datepicker__header--has-time-select) {
+  border-top-right-radius: 0.5rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__current-month,
+.caravela-datepicker-popper .react-datepicker-time__header {
+  color: #e6edf3;
+  font-weight: 600;
+  font-size: 0.875rem;
+  padding-bottom: 0.25rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__day-name {
+  color: #8b949e;
+  font-size: 0.7rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__day {
+  color: #e6edf3;
+}
+
+.caravela-datepicker-popper .react-datepicker__day:hover,
+.caravela-datepicker-popper .react-datepicker__month-text:hover,
+.caravela-datepicker-popper .react-datepicker__quarter-text:hover,
+.caravela-datepicker-popper .react-datepicker__year-text:hover {
+  background-color: rgba(44, 165, 141, 0.2);
+  border-radius: 0.25rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__day--selected,
+.caravela-datepicker-popper .react-datepicker__day--keyboard-selected {
+  background-color: #2ca58d !important;
+  color: #0d1117 !important;
+  font-weight: 600;
+  border-radius: 0.25rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__day--selected:hover,
+.caravela-datepicker-popper .react-datepicker__day--keyboard-selected:hover {
+  background-color: #34d1b6 !important;
+}
+
+.caravela-datepicker-popper .react-datepicker__day--today {
+  font-weight: 700;
+  color: #34d1b6;
+}
+
+.caravela-datepicker-popper .react-datepicker__day--outside-month {
+  color: #484f58;
+}
+
+.caravela-datepicker-popper .react-datepicker__day--disabled {
+  color: #484f58 !important;
+}
+
+.caravela-datepicker-popper .react-datepicker__navigation-icon::before,
+.caravela-datepicker-popper .react-datepicker__year-read-view--down-arrow,
+.caravela-datepicker-popper .react-datepicker__month-read-view--down-arrow,
+.caravela-datepicker-popper .react-datepicker__month-year-read-view--down-arrow {
+  border-color: #8b949e;
+}
+
+.caravela-datepicker-popper .react-datepicker__navigation:hover *::before {
+  border-color: #34d1b6;
+}
+
+.caravela-datepicker-popper .react-datepicker__navigation {
+  top: 0.6rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__month-select,
+.caravela-datepicker-popper .react-datepicker__year-select {
+  background-color: #0d1117;
+  color: #e6edf3;
+  border: 1px solid hsl(217.2 32.6% 28%);
+  border-radius: 0.25rem;
+  padding: 0.15rem 0.35rem;
+  font-size: 0.8rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-container {
+  border-left: 1px solid hsl(217.2 32.6% 22%);
+  width: 5.75rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-container .react-datepicker__time {
+  background: #0d1117;
+  border-bottom-right-radius: 0.5rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-container .react-datepicker__time .react-datepicker__time-box {
+  width: 100%;
+}
+
+/* Scrollable column: explicit height + bottom padding so the last row isn’t clipped */
+.caravela-datepicker-popper .react-datepicker__time-list {
+  height: min(220px, 42vh) !important;
+  max-height: 42vh;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box !important;
+  padding-bottom: 0.5rem !important;
+  /* default stylesheet uses content-box width; keep list usable inside narrow column */
+  width: 100% !important;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-list-item {
+  color: #c9d1d9;
+  min-height: 1.75rem;
+  height: auto !important;
+  padding: 0.35rem 0.45rem !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-list-item:hover {
+  background-color: rgba(44, 165, 141, 0.15) !important;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-list-item--selected {
+  background-color: #2ca58d !important;
+  color: #0d1117 !important;
+  font-weight: 600;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-list-item--selected:hover {
+  background-color: #34d1b6 !important;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-list::-webkit-scrollbar-track {
+  background: #161b22;
+}
+
+.caravela-datepicker-popper .react-datepicker__time-list::-webkit-scrollbar-thumb {
+  background: hsl(217.2 32.6% 35%);
+  border-radius: 3px;
+}
+
+.caravela-datepicker-popper .react-datepicker__today-button {
+  background: #161b22;
+  border-top: 1px solid hsl(217.2 32.6% 22%);
+  color: #34d1b6;
+  font-size: 0.75rem;
+  padding: 0.4rem;
+  border-bottom-left-radius: 0.5rem;
+  border-bottom-right-radius: 0.5rem;
+}
+
+.caravela-datepicker-popper .react-datepicker__today-button:hover {
+  background: rgba(44, 165, 141, 0.12);
+}
+
+.caravela-datepicker-popper .react-datepicker__close-icon::after {
+  background-color: rgba(44, 165, 141, 0.25);
+  color: #34d1b6;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.caravela-datepicker-popper .react-datepicker__close-icon:hover::after {
+  background-color: rgba(44, 165, 141, 0.4);
+  color: #e6edf3;
+}
+
+/* Clear (×) next to the text input lives outside the popper */
+.caravela-datetime-field .react-datepicker__close-icon::after {
+  background-color: rgba(44, 165, 141, 0.25);
+  color: #34d1b6;
+}
+
+.caravela-datetime-field .react-datepicker__close-icon:hover::after {
+  background-color: rgba(44, 165, 141, 0.4);
+  color: #e6edf3;
+}
