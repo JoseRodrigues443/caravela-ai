@@ -9,7 +9,14 @@ const docTemplate = `{
     "info": {
         "description": "{{escape .Description}}",
         "title": "{{.Title}}",
-        "contact": {},
+        "contact": {
+            "name": "API Support",
+            "url": "https://github.com/yourusername/caravela-ai"
+        },
+        "license": {
+            "name": "MIT",
+            "url": "https://opensource.org/licenses/MIT"
+        },
         "version": "{{.Version}}"
     },
     "host": "{{.Host}}",
@@ -811,6 +818,113 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/services/{id}/actions": {
+            "get": {
+                "description": "Get all executable actions for a configured integration service",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Get available actions for a service",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Service ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.ServiceActionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Execute one integration action using service configuration and credentials",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Execute an action for a service",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Service ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Action execution request",
+                        "name": "action",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.ExecuteActionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/integrations.ActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/api.ErrorResponse"
                         }
@@ -1867,6 +1981,20 @@ const docTemplate = `{
                 }
             }
         },
+        "api.ExecuteActionRequest": {
+            "description": "Action execution payload with action id and arbitrary params",
+            "type": "object",
+            "properties": {
+                "action_id": {
+                    "type": "string",
+                    "example": "comment_on_pr"
+                },
+                "params": {
+                    "type": "object",
+                    "additionalProperties": true
+                }
+            }
+        },
         "api.HealthResponse": {
             "description": "Health status of the API",
             "type": "object",
@@ -2094,6 +2222,22 @@ const docTemplate = `{
                 }
             }
         },
+        "api.ServiceActionsResponse": {
+            "description": "Available actions for a specific configured service",
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/integrations.IntegrationAction"
+                    }
+                },
+                "count": {
+                    "type": "integer",
+                    "example": 4
+                }
+            }
+        },
         "api.ServiceRegistrationRequest": {
             "type": "object"
         },
@@ -2229,6 +2373,69 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "integrations.ActionParameter": {
+            "type": "object",
+            "properties": {
+                "default": {},
+                "description": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "description": "For select/multiselect fields",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/integrations.FieldOption"
+                    }
+                },
+                "placeholder": {
+                    "type": "string"
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "\"text\", \"textarea\", \"number\", \"boolean\", \"select\", \"multiselect\", \"json\"",
+                    "type": "string"
+                },
+                "validation": {
+                    "$ref": "#/definitions/integrations.FieldValidation"
+                }
+            }
+        },
+        "integrations.ActionResult": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Action-specific result data",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "entityId": {
+                    "description": "ID of created/updated entity if applicable",
+                    "type": "string"
+                },
+                "entityUrl": {
+                    "description": "URL of created/updated entity if applicable",
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Error message if success is false",
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "success": {
+                    "type": "boolean"
                 }
             }
         },
@@ -2471,7 +2678,15 @@ const docTemplate = `{
                         "$ref": "#/definitions/integrations.Reaction"
                     }
                 },
+                "source": {
+                    "description": "e.g. \"slack\", \"gmail\"; internal/demo uses \"caravela\"",
+                    "type": "string"
+                },
                 "threadId": {
+                    "type": "string"
+                },
+                "type": {
+                    "description": "e.g. \"message\", \"email\"; internal/demo uses \"system\"",
                     "type": "string"
                 },
                 "updatedAt": {
@@ -2531,6 +2746,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "description": {
+                    "type": "string"
+                },
+                "diff": {
+                    "description": "The full diff/patch for the MR/PR",
                     "type": "string"
                 },
                 "id": {
@@ -2683,6 +2902,41 @@ const docTemplate = `{
                 }
             }
         },
+        "integrations.IntegrationAction": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "Category: \"create\", \"update\", \"notify\", \"custom\", etc.",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "Description of what this action does",
+                    "type": "string"
+                },
+                "entityTypes": {
+                    "description": "Entity types this action can work with: \"GenericIssue\", \"GenericMessage\", \"GenericNotification\", etc.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "description": "Unique action identifier (e.g., \"create_issue\", \"send_message\")",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Display name (e.g., \"Create Issue\")",
+                    "type": "string"
+                },
+                "parameters": {
+                    "description": "Parameters required/optional for this action",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/integrations.ActionParameter"
+                    }
+                }
+            }
+        },
         "integrations.IntegrationCredential": {
             "type": "object",
             "properties": {
@@ -2748,8 +3002,15 @@ const docTemplate = `{
         "integrations.IntegrationSchema": {
             "type": "object",
             "properties": {
+                "actions": {
+                    "description": "Actions this integration supports",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/integrations.IntegrationAction"
+                    }
+                },
                 "category": {
-                    "description": "UI grouping label for the integration catalog",
+                    "description": "UI grouping when many integrations are available",
                     "type": "string"
                 },
                 "credentials": {
@@ -2803,12 +3064,12 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "",
-	Host:             "",
-	BasePath:         "",
-	Schemes:          []string{},
-	Title:            "",
-	Description:      "",
+	Version:          "1.0",
+	Host:             "localhost:8765",
+	BasePath:         "/",
+	Schemes:          []string{"http", "https"},
+	Title:            "Caravela AI REST API",
+	Description:      "REST API for accessing data from integrated services (GitHub, Slack, Jira, etc.)\nThis API provides endpoints to query issues, pull requests, work items, notifications, messages, and channels.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

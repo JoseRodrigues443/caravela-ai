@@ -165,10 +165,15 @@ export const IntegrationSelector: React.FC<IntegrationSelectorProps> = ({ onClos
                           <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
                             {schema.description}
                           </p>
-                          <div className="flex items-center mt-2 space-x-2">
+                          <div className="flex items-center mt-2 flex-wrap gap-2">
                             <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
                               {schema.fields.length + schema.credentials.length} fields
                             </span>
+                            {schema.actions && schema.actions.length > 0 && (
+                              <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-primary/15 text-primary">
+                                {schema.actions.length} actions
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>

@@ -226,3 +226,17 @@ type AllIntegrationSettingsResponse struct {
 	Data  []IntegrationSettingsResponse `json:"data"`
 	Count int                           `json:"count" example:"5"`
 }
+
+// ServiceActionsResponse represents the response for listing service actions
+// @Description Available actions for a specific configured service
+type ServiceActionsResponse struct {
+	Actions []integrations.IntegrationAction `json:"actions"`
+	Count   int                              `json:"count" example:"4"`
+}
+
+// ExecuteActionRequest represents the request for executing an integration action
+// @Description Action execution payload with action id and arbitrary params
+type ExecuteActionRequest struct {
+	ActionID string                 `json:"action_id" example:"comment_on_pr"`
+	Params   map[string]interface{} `json:"params,omitempty"`
+}

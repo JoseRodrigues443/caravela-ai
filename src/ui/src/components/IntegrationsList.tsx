@@ -3,6 +3,7 @@ import { apiClient, Service } from '../api/client';
 import { EditServiceModal } from './EditServiceModal';
 import { ConfirmationDialog } from './ConfirmationDialog';
 import { IntegrationSettingsModal } from './IntegrationSettings';
+import { IntegrationActionsModal } from './IntegrationActionsModal';
 import { icons } from '../icons';
 
 interface IntegrationsListProps {
@@ -17,6 +18,7 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
   const [editingService, setEditingService] = useState<Service | null>(null);
   const [deletingService, setDeletingService] = useState<Service | null>(null);
   const [settingsService, setSettingsService] = useState<Service | null>(null);
+  const [actionsService, setActionsService] = useState<Service | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
   const fetchServices = async () => {
@@ -54,6 +56,10 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
 
   const handleSettingsService = (service: Service) => {
     setSettingsService(service);
+  };
+
+  const handleActionsService = (service: Service) => {
+    setActionsService(service);
   };
 
   const handleEditSuccess = (updatedService: Service) => {
@@ -192,6 +198,15 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
               {service.active ? getActiveStatusBadge() : getInactiveStatusBadge()}
               <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
+                  onClick={() => handleActionsService(service)}
+                  className="p-1 text-muted-foreground hover:text-caravela-teal transition-colors"
+                  title="Run integration actions"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                </button>
+                <button
                   onClick={() => handleSettingsService(service)}
                   className="p-1 text-muted-foreground hover:text-caravela-blue transition-colors"
                   title="Integration settings"
@@ -250,6 +265,13 @@ export const IntegrationsList: React.FC<IntegrationsListProps> = ({ onAddIntegra
         <IntegrationSettingsModal
           service={settingsService}
           onClose={() => setSettingsService(null)}
+        />
+      )}
+
+      {actionsService && (
+        <IntegrationActionsModal
+          service={actionsService}
+          onClose={() => setActionsService(null)}
         />
       )}
     </div>

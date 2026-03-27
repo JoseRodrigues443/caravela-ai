@@ -84,6 +84,60 @@ func (h *Handler) buildIntegrationSettingsResponse(settings *database.Integratio
 	}, nil
 }
 
+// buildConfiguredIntegrationForService creates and initializes an integration instance
+// using a service's saved config merged with its persisted credentials.
+func (h *Handler) buildConfiguredIntegrationForService(service *database.Service) (integrations.Integration, error) {
+	if service == nil {
+		return nil, fmt.Errorf("service is required")
+	}
+
+	integrationType := integrations.GetIntegrationByName(service.Type)
+	if integrationType == nil {
+		return nil, fmt.Errorf("integration type '%s' not supported", service.Type)
+	}
+
+	integration, ok := reflect.New(integrationType).Interface().(integrations.Integration)
+	if !ok {
+		return nil, fmt.Errorf("failed to create integration instance")
+	}
+
+	serviceConfig, err := service.GetConfig()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get service config: %w", err)
+	}
+
+	mergedConfig := make(map[string]interface{})
+	if serviceConfig != nil && serviceConfig.Settings != nil {
+		for k, v := range serviceConfig.Settings {
+			mergedConfig[k] = v
+		}
+	}
+
+	credentials, err := h.store.GetCredentialsByServiceID(service.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get service credentials: %w", err)
+	}
+
+	for _, cred := range credentials {
+		var credData database.CredentialData
+		if err := json.Unmarshal(cred.SecretData, &credData); err != nil {
+			return nil, fmt.Errorf("failed to parse credential data: %w", err)
+		}
+		for k, v := range credData.Credentials {
+			mergedConfig[k] = v
+		}
+	}
+
+	if err := integration.Initialize(mergedConfig); err != nil {
+		return nil, fmt.Errorf("failed to initialize integration: %w", err)
+	}
+	if err := integration.Validate(); err != nil {
+		return nil, fmt.Errorf("integration validation failed: %w", err)
+	}
+
+	return integration, nil
+}
+
 // getDefaultIntervalForServiceType returns the default fetch interval for a service type
 func (h *Handler) getDefaultIntervalForServiceType(serviceType string) string {
 	switch serviceType {
@@ -588,8 +642,8 @@ func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetIntegrationSchemas(w http.ResponseWriter, r *http.Request) {
 	schemas := make([]integrations.IntegrationSchema, 0)
 
-	// Get all registered integration types
-	integrationTypes := []string{"github", "gitlab", "slack", "jira", "zapier", "n8n", "mcp"}
+	// Get all registered integration types (known built-ins)
+	integrationTypes := []string{"github", "gitlab", "slack", "jira", "zapier", "n8n", "mcp", "gmail", "ai"}
 
 	for _, integrationType := range integrationTypes {
 		integrationType := integrations.GetIntegrationByName(integrationType)
@@ -604,6 +658,7 @@ func (h *Handler) GetIntegrationSchemas(w http.ResponseWriter, r *http.Request) 
 		}
 
 		schema := integration.GetSchema()
+		schema.Actions = integration.GetActions()
 		schemas = append(schemas, schema)
 	}
 
@@ -641,6 +696,7 @@ func (h *Handler) GetIntegrationSchema(w http.ResponseWriter, r *http.Request) {
 	}
 
 	schema := integration.GetSchema()
+	schema.Actions = integration.GetActions()
 	respondJSON(w, http.StatusOK, schema)
 }
 
@@ -1524,4 +1580,108 @@ func (h *Handler) TriggerFetch(w http.ResponseWriter, r *http.Request) {
 		"service":   service.Name,
 		"serviceID": fmt.Sprintf("%d", serviceID),
 	})
+}
+
+// GetServiceActions handles GET /api/services/{id}/actions
+// @Summary Get available actions for a service
+// @Description Get all executable actions for a configured integration service
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Success 200 {object} ServiceActionsResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/services/{id}/actions [get]
+func (h *Handler) GetServiceActions(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	service, err := h.store.GetServiceByID(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if service == nil {
+		respondError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	integration, err := h.buildConfiguredIntegrationForService(service)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	actions := integration.GetActions()
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"actions": actions,
+		"count":   len(actions),
+	})
+}
+
+// ExecuteServiceAction handles POST /api/services/{id}/actions
+// @Summary Execute an action for a service
+// @Description Execute one integration action using service configuration and credentials
+// @Tags Integrations
+// @Accept json
+// @Produce json
+// @Param id path int true "Service ID"
+// @Param action body ExecuteActionRequest true "Action execution request"
+// @Success 200 {object} integrations.ActionResult
+// @Failure 400 {object} ErrorResponse
+// @Failure 404 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/services/{id}/actions [post]
+func (h *Handler) ExecuteServiceAction(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid service ID")
+		return
+	}
+
+	service, err := h.store.GetServiceByID(serviceID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if service == nil {
+		respondError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	var req ExecuteActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if strings.TrimSpace(req.ActionID) == "" {
+		respondError(w, http.StatusBadRequest, "action_id is required")
+		return
+	}
+	if req.Params == nil {
+		req.Params = map[string]interface{}{}
+	}
+
+	integration, err := h.buildConfiguredIntegrationForService(service)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	result, err := integration.ExecuteAction(r.Context(), req.ActionID, req.Params)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if result == nil {
+		respondError(w, http.StatusInternalServerError, "action execution returned no result")
+		return
+	}
+
+	respondJSON(w, http.StatusOK, result)
 }

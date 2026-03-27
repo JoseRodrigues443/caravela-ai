@@ -206,6 +206,36 @@ export interface IntegrationCredential {
   validation?: FieldValidation;
 }
 
+export interface ActionParameter {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  description?: string;
+  placeholder?: string;
+  default?: unknown;
+  options?: FieldOption[];
+  validation?: FieldValidation;
+}
+
+export interface IntegrationAction {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  entityTypes: string[];
+  parameters: ActionParameter[];
+}
+
+export interface ActionResult {
+  success: boolean;
+  message?: string;
+  data?: Record<string, unknown>;
+  error?: string;
+  entityId?: string;
+  entityUrl?: string;
+}
+
 export interface IntegrationSchema {
   type: string;
   name: string;
@@ -215,6 +245,8 @@ export interface IntegrationSchema {
   icon?: string;
   fields: IntegrationField[];
   credentials: IntegrationCredential[];
+  /** Available workflow actions (from GetActions; also returned by GET /api/integrations/schemas). */
+  actions?: IntegrationAction[];
 }
 
 export interface FieldOption {
@@ -581,6 +613,22 @@ class APIClient {
   async triggerFetch(serviceId: number): Promise<{ message: string; service: string; serviceID: string }> {
     return this.request(`/api/services/${serviceId}/fetch`, {
       method: 'POST',
+    });
+  }
+
+  async getServiceActions(
+    serviceId: number
+  ): Promise<{ actions: IntegrationAction[]; count: number }> {
+    return this.request(`/api/services/${serviceId}/actions`);
+  }
+
+  async executeServiceAction(
+    serviceId: number,
+    body: { action_id: string; params?: Record<string, unknown> }
+  ): Promise<ActionResult> {
+    return this.request(`/api/services/${serviceId}/actions`, {
+      method: 'POST',
+      body: JSON.stringify(body),
     });
   }
 
