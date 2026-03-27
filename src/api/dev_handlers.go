@@ -66,10 +66,17 @@ func (h *Handler) GetDevTableData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	total, err := h.store.GetTableDataCount(tableName, filters)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to count table data: "+err.Error())
+		return
+	}
+
 	respondJSON(w, http.StatusOK, map[string]interface{}{
 		"data":   data,
 		"limit":  limit,
 		"offset": offset,
 		"count":  len(data),
+		"total":  total,
 	})
 }

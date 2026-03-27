@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { apiClient } from '../api/client';
+import { DevDatetimePicker, normalizeCreatedRange } from './DevDatetimePicker';
 
 /** Values aligned with dev dataset `type` filter (column or synthetic table match). */
 const DATASET_TYPE_OPTIONS: string[] = [
@@ -27,7 +28,7 @@ function formatFilterLabel(value: string) {
 }
 
 export function DevMode() {
-  const [activeTab, setActiveTab] = useState<'logs' | 'dataset'>('logs');
+  const [activeTab, setActiveTab] = useState<'logs' | 'dataset'>('dataset');
   
   // Logs State
   const [logs, setLogs] = useState<string>('Loading logs...');
@@ -43,6 +44,7 @@ export function DevMode() {
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
   const [page, setPage] = useState(0);
+  const [datasetTotal, setDatasetTotal] = useState(0);
   const [loadingDataset, setLoadingDataset] = useState(false);
   const [expandedRows, setExpandedRows] = useState<Record<number, boolean>>({});
   const [sourceOptions, setSourceOptions] = useState<string[]>(() => [...DEFAULT_SOURCE_OPTIONS].sort());
@@ -129,21 +131,24 @@ export function DevMode() {
           const ss = filterSource.trim();
           if (tt) filters.type = tt;
           if (ss) filters.source = ss;
-          if (filterDateFrom) {
-            const d = new Date(filterDateFrom);
+          const { from: effFrom, to: effTo } = normalizeCreatedRange(filterDateFrom, filterDateTo);
+          if (effFrom) {
+            const d = new Date(effFrom);
             if (!Number.isNaN(d.getTime())) filters.created_at_after = d.toISOString();
           }
-          if (filterDateTo) {
-            const d = new Date(filterDateTo);
+          if (effTo) {
+            const d = new Date(effTo);
             if (!Number.isNaN(d.getTime())) filters.created_at_before = d.toISOString();
           }
           const filterArg = Object.keys(filters).length ? filters : undefined;
           const res = await apiClient.getDevTableData(selectedTable, limit, offset, filterArg);
           setTableData(res.data || []);
+          setDatasetTotal(typeof res.total === 'number' ? res.total : 0);
           setExpandedRows({});
         } catch (error) {
           console.error(`Failed to fetch dataset for table ${selectedTable}:`, error);
           setTableData([]);
+          setDatasetTotal(0);
         } finally {
           setLoadingDataset(false);
         }
@@ -151,6 +156,11 @@ export function DevMode() {
       fetchData();
     }
   }, [activeTab, selectedTable, page, filterType, filterSource, filterDateFrom, filterDateTo]);
+
+  useEffect(() => {
+    const maxPage = datasetTotal === 0 ? 0 : Math.max(0, Math.ceil(datasetTotal / limit) - 1);
+    if (page > maxPage) setPage(maxPage);
+  }, [datasetTotal, limit, page]);
 
   const toggleRow = (index: number) => {
     setExpandedRows(prev => ({
@@ -180,6 +190,9 @@ export function DevMode() {
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [sourceOptions, filterSource]);
 
+  const datasetTotalPages = datasetTotal === 0 ? 1 : Math.ceil(datasetTotal / limit);
+  const canGoNextDatasetPage = (page + 1) * limit < datasetTotal;
+
   /** Single-table view: same column keys for header and every row (avoids misaligned cells). */
   const singleTableColumns =
     !isAllTablesView && tableData.length > 0 ? getPreviewColumns(tableData[0]) : null;
@@ -204,16 +217,6 @@ export function DevMode() {
       {/* Dev Mode Inner Tabs */}
       <div className="flex border-b border-border mb-4 px-4 space-x-2">
         <button
-          onClick={() => setActiveTab('logs')}
-          className={`px-4 py-2 text-sm font-medium transition-all ${
-            activeTab === 'logs'
-              ? 'text-caravela-teal border-b-2 border-caravela-teal'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          Activity Logs
-        </button>
-        <button
           onClick={() => setActiveTab('dataset')}
           className={`px-4 py-2 text-sm font-medium transition-all ${
             activeTab === 'dataset'
@@ -222,6 +225,16 @@ export function DevMode() {
           }`}
         >
           Dataset
+        </button>
+        <button
+          onClick={() => setActiveTab('logs')}
+          className={`px-4 py-2 text-sm font-medium transition-all ${
+            activeTab === 'logs'
+              ? 'text-caravela-teal border-b-2 border-caravela-teal'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          Activity Logs
         </button>
       </div>
 
@@ -276,10 +289,12 @@ export function DevMode() {
                 >
                   Prev
                 </button>
-                <span className="text-sm text-muted-foreground mx-2">Page {page + 1}</span>
+                <span className="text-sm text-muted-foreground mx-2 whitespace-nowrap">
+                  Page {page + 1} of {datasetTotalPages}
+                </span>
                 <button 
                   onClick={() => setPage(p => p + 1)}
-                  disabled={tableData.length < limit}
+                  disabled={!canGoNextDatasetPage}
                   className="px-3 py-1.5 bg-[#0d1117] hover:bg-muted border border-border text-foreground rounded-md disabled:opacity-50 text-sm transition-colors"
                 >
                   Next
@@ -288,22 +303,30 @@ export function DevMode() {
             </div>
 
               <div className="flex flex-wrap items-end gap-3 text-sm">
-                <label className="flex flex-col gap-1 min-w-[180px]">
+                <label className="flex flex-col gap-1 min-w-[200px]">
                   <span className="text-muted-foreground text-xs">From (created)</span>
-                  <input
-                    type="datetime-local"
+                  <DevDatetimePicker
                     value={filterDateFrom}
-                    onChange={(e) => { setFilterDateFrom(e.target.value); setPage(0); }}
-                    className="bg-[#0d1117] border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:border-caravela-teal"
+                    onChange={(v) => {
+                      const { from, to } = normalizeCreatedRange(v, filterDateTo);
+                      setFilterDateFrom(from);
+                      setFilterDateTo(to);
+                      setPage(0);
+                    }}
+                    placeholder="Start date & time"
                   />
                 </label>
-                <label className="flex flex-col gap-1 min-w-[180px]">
+                <label className="flex flex-col gap-1 min-w-[200px]">
                   <span className="text-muted-foreground text-xs">To (created)</span>
-                  <input
-                    type="datetime-local"
+                  <DevDatetimePicker
                     value={filterDateTo}
-                    onChange={(e) => { setFilterDateTo(e.target.value); setPage(0); }}
-                    className="bg-[#0d1117] border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:border-caravela-teal"
+                    onChange={(v) => {
+                      const { from, to } = normalizeCreatedRange(filterDateFrom, v);
+                      setFilterDateFrom(from);
+                      setFilterDateTo(to);
+                      setPage(0);
+                    }}
+                    placeholder="End date & time"
                   />
                 </label>
                 <label className="flex flex-col gap-1 min-w-[160px]">

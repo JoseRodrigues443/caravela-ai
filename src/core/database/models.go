@@ -163,4 +163,5 @@ type DataStore interface {
 	// Dev Mode operations
 	GetTables() ([]string, error)
 	GetTableData(tableName string, limit, offset int, filters map[string]string) ([]map[string]interface{}, error)
+	GetTableDataCount(tableName string, filters map[string]string) (int, error)
 }

@@ -1013,6 +1013,62 @@ func (s *SQLiteStore) getAllTablesMergedData(limit, offset int, filters map[stri
 	return merged[offset:end], nil
 }
 
+func (s *SQLiteStore) getAllTablesMergedCount(filters map[string]string) (int, error) {
+	tables, err := s.GetTables()
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, t := range tables {
+		cols, err := s.tableColumnSet(t)
+		if err != nil {
+			continue
+		}
+		conds, args, skip := appendDevFilters(cols, t, filters)
+		if skip {
+			continue
+		}
+		whereClause := ""
+		if len(conds) > 0 {
+			whereClause = " WHERE " + strings.Join(conds, " AND ")
+		}
+		q := fmt.Sprintf("SELECT COUNT(*) FROM %s%s", sqliteQuoteIdent(t), whereClause)
+		var n int
+		if err := s.db.QueryRow(q, args...).Scan(&n); err != nil {
+			continue
+		}
+		if n > devAllMaxRowsPerTable {
+			n = devAllMaxRowsPerTable
+		}
+		total += n
+	}
+	return total, nil
+}
+
+func (s *SQLiteStore) GetTableDataCount(tableName string, filters map[string]string) (int, error) {
+	if strings.EqualFold(tableName, "all") {
+		return s.getAllTablesMergedCount(filters)
+	}
+	cols, err := s.tableColumnSet(tableName)
+	if err != nil {
+		return 0, err
+	}
+	conds, args, skip := appendDevFilters(cols, tableName, filters)
+	if skip {
+		return 0, nil
+	}
+	whereClause := ""
+	if len(conds) > 0 {
+		whereClause = " WHERE " + strings.Join(conds, " AND ")
+	}
+	q := fmt.Sprintf("SELECT COUNT(*) FROM %s%s", sqliteQuoteIdent(tableName), whereClause)
+	var n int
+	if err := s.db.QueryRow(q, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count table data: %w", err)
+	}
+	return n, nil
+}
+
 func (s *SQLiteStore) GetTableData(tableName string, limit, offset int, filters map[string]string) ([]map[string]interface{}, error) {
 	if strings.EqualFold(tableName, "all") {
 		return s.getAllTablesMergedData(limit, offset, filters)

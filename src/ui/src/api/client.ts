@@ -7,6 +7,8 @@ export interface PaginatedResponse<T> {
   limit: number;
   offset: number;
   count: number;
+  /** Present on dev dataset endpoint: total rows matching filters (for pagination). */
+  total?: number;
 }
 
 export interface GenericUser {
