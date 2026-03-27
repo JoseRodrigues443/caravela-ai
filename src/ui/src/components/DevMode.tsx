@@ -21,7 +21,7 @@ const DATASET_TYPE_OPTIONS: string[] = [
   'work_item',
 ].sort((a, b) => a.localeCompare(b));
 
-const DEFAULT_SOURCE_OPTIONS = ['caravela', 'github', 'gitlab', 'gmail', 'jira', 'slack', 'zapier'];
+const DEFAULT_SOURCE_OPTIONS = ['caravela', 'github', 'gitlab', 'gmail', 'jira', 'slack', 'zapier', 'n8n', 'mcp'];
 
 function formatFilterLabel(value: string) {
   return value.replace(/_/g, ' ');

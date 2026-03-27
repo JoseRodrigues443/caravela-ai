@@ -97,6 +97,8 @@ func (h *Handler) getDefaultIntervalForServiceType(serviceType string) string {
 		return "30m" // Slack messages are real-time
 	case "zapier":
 		return "1h" // Zapier automation monitoring
+	case "n8n":
+		return "1h" // n8n workflow monitoring
 	default:
 		return "2h" // Conservative default
 	}
@@ -587,7 +589,7 @@ func (h *Handler) GetIntegrationSchemas(w http.ResponseWriter, r *http.Request) 
 	schemas := make([]integrations.IntegrationSchema, 0)
 
 	// Get all registered integration types
-	integrationTypes := []string{"github", "gitlab", "slack", "jira", "zapier"}
+	integrationTypes := []string{"github", "gitlab", "slack", "jira", "zapier", "n8n", "mcp"}
 
 	for _, integrationType := range integrationTypes {
 		integrationType := integrations.GetIntegrationByName(integrationType)

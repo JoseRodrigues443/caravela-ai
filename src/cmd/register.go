@@ -111,6 +111,14 @@ This command allows you to add integrations like GitHub, Slack, Jira, Gmail, etc
 			} else {
 				service.Endpoint = "https://hooks.zapier.com"
 			}
+		case "n8n":
+			if baseURL, ok := config["base_url"].(string); ok && baseURL != "" {
+				service.Endpoint = baseURL
+			} else if endpoint, ok := config["endpoint"].(string); ok && endpoint != "" {
+				service.Endpoint = endpoint
+			} else {
+				return fmt.Errorf("n8n requires 'base_url' (or 'endpoint') in config")
+			}
 		default:
 			return fmt.Errorf("unsupported service type: %s", serviceType)
 		}
@@ -133,7 +141,7 @@ This command allows you to add integrations like GitHub, Slack, Jira, Gmail, etc
 
 func init() {
 	registerCmd.Flags().StringVar(&serviceName, "name", "", "Name of the service (required)")
-	registerCmd.Flags().StringVar(&serviceType, "type", "", "Type of the service: github, gitlab, slack, jira, gmail, zapier, etc. (required)")
+	registerCmd.Flags().StringVar(&serviceType, "type", "", "Type of the service: github, gitlab, slack, jira, gmail, zapier, n8n, etc. (required)")
 	registerCmd.Flags().StringVar(&serviceConfig, "config", "", "Service configuration as JSON string")
 	registerCmd.Flags().StringVar(&configFile, "config-file", "", "Path to service configuration JSON file")
 	registerCmd.Flags().BoolVar(&active, "active", true, "Whether the service is active")

@@ -314,6 +314,7 @@ register-fake-services:
 		make build-go; \
 	fi
 	@-./bin/caravela-ai register --name "Demo GitHub" --type github --config '{"token":"fake","username":"demo","dry_run":true}' --active >/dev/null 2>&1 || true
+	@-./bin/caravela-ai register --name "Demo GitHub 2" --type github --config '{"token":"fake","username":"demo","dry_run":true}' --active >/dev/null 2>&1 || true
 	@-./bin/caravela-ai register --name "Demo Slack" --type slack --config '{"token":"fake","botToken":"fake","userID":"U123456","user_id":"U123456","dry_run":true}' --active >/dev/null 2>&1 || true
 	@-./bin/caravela-ai register --name "Demo Jira" --type jira --config '{"baseURL":"https://demo.atlassian.net","username":"demo@example.com","apiToken":"fake","projectKeys":["DEMO","TEST"],"dry_run":true}' --active >/dev/null 2>&1 || true
 	@echo "✅ Fake services registered."

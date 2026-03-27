@@ -77,7 +77,9 @@ export function useAISettings() {
     'gitlab', 
     'slack',
     'jira',
-    'zapier'
+    'zapier',
+    'n8n',
+    'mcp',
   ];
 
   return {

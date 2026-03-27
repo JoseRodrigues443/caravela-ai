@@ -17,6 +17,8 @@ import (
 	_ "caravela-ai/src/integrations/github"
 	_ "caravela-ai/src/integrations/gmail"
 	_ "caravela-ai/src/integrations/jira"
+	_ "caravela-ai/src/integrations/mcp"
+	_ "caravela-ai/src/integrations/n8n"
 	_ "caravela-ai/src/integrations/slack"
 	_ "caravela-ai/src/integrations/zappier"
 )
