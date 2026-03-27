@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { apiClient, Service, type IntegrationSettings } from '../api/client';
 import { icons } from '../icons';
+import { getAppMode, type AppMode } from '../config';
 
 interface IntegrationSettingsProps {
   service: Service;
@@ -19,16 +20,23 @@ export const IntegrationSettingsModal: React.FC<IntegrationSettingsProps> = ({ s
   const [fetchInterval, setFetchInterval] = useState('2h');
   const [customSettings, setCustomSettings] = useState<Record<string, any>>({});
 
-  // Available fetch intervals
-  const fetchIntervalOptions = [
-    { value: '15m', label: 'Every 15 minutes' },
-    { value: '30m', label: 'Every 30 minutes' },
-    { value: '1h', label: 'Every hour' },
-    { value: '2h', label: 'Every 2 hours' },
-    { value: '6h', label: 'Every 6 hours' },
-    { value: '12h', label: 'Every 12 hours' },
-    { value: '24h', label: 'Daily' },
-  ];
+  const appMode: AppMode = getAppMode();
+
+  const fetchIntervalOptions = useMemo(() => {
+    const base = [
+      { value: '15m', label: 'Every 15 minutes' },
+      { value: '30m', label: 'Every 30 minutes' },
+      { value: '1h', label: 'Every hour' },
+      { value: '2h', label: 'Every 2 hours' },
+      { value: '6h', label: 'Every 6 hours' },
+      { value: '12h', label: 'Every 12 hours' },
+      { value: '24h', label: 'Daily' },
+    ];
+    if (appMode === 'dev') {
+      return [{ value: '1m', label: 'Every 1 min' }, ...base];
+    }
+    return base;
+  }, [appMode]);
 
   const fetchSettings = async () => {
     try {
@@ -39,7 +47,14 @@ export const IntegrationSettingsModal: React.FC<IntegrationSettingsProps> = ({ s
       setSettings(settingsData);
       setHasSettings(true);
       setEnabled(settingsData.enabled);
-      setFetchInterval(settingsData.fetch_interval);
+      {
+        const mode = getAppMode();
+        let interval = settingsData.fetch_interval;
+        if (interval === '1m' && mode !== 'dev') {
+          interval = '15m';
+        }
+        setFetchInterval(interval);
+      }
       setCustomSettings(settingsData.custom_settings || {});
     } catch (err: any) {
       if (err.message?.includes('404') || err.message?.includes('not found')) {
@@ -85,6 +100,11 @@ export const IntegrationSettingsModal: React.FC<IntegrationSettingsProps> = ({ s
     try {
       setSaving(true);
       setError(null);
+
+      if (fetchInterval === '1m' && getAppMode() !== 'dev') {
+        setError('1 minute fetch requires CARAVELA_ENV=dev in .env');
+        return;
+      }
 
       const settingsData = {
         fetch_interval: fetchInterval,

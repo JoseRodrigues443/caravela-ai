@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri ollama-install ollama-start ollama-stop ollama-health fetch fetch-dry register-fake-services
+.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri ollama-install ollama-start ollama-stop ollama-health fetch fetch-dry register-fake-services setup-env
 
 # Default target
 all: deps build
@@ -76,6 +76,19 @@ setup: dev-tools
 	@echo "Setting up Git hooks..."
 	@chmod +x scripts/setup-hooks.sh
 	@./scripts/setup-hooks.sh
+
+# Create local .env files from .env.example (does not overwrite existing .env)
+setup-env:
+	@if [ ! -f .env ]; then \
+		cp .env.example .env && echo "Created .env from .env.example"; \
+	else \
+		echo ".env already exists — left unchanged"; \
+	fi
+	@if [ ! -f src/ui/.env ]; then \
+		cp src/ui/.env.example src/ui/.env && echo "Created src/ui/.env from src/ui/.env.example"; \
+	else \
+		echo "src/ui/.env already exists — left unchanged"; \
+	fi
 
 # Install developer tools
 dev-tools: ollama-install
@@ -398,6 +411,7 @@ help:
 	@echo "Development:"
 	@echo "  dev             Start dev environment (Backend hot reload + Vite frontend + Ollama)"
 	@echo "  dev-quick       Start dev environment (quick mode, no tool installations + Ollama)"
+	@echo "  setup-env       Create .env and src/ui/.env from .env.example (skip if they exist)"
 	@echo "  deps            Install dependencies"
 	@echo "  setup           Setup development environment (including Git hooks)"
 	@echo "  fmt             Format code"

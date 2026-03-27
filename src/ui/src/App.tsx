@@ -8,6 +8,7 @@ import { IntegrationsList } from './components/IntegrationsList';
 import { AISettings } from './components/AISettings';
 import { DevMode } from './components/DevMode';
 import { NotificationProvider, useNotifications } from './context/NotificationContext';
+import { getAppMode } from './config';
 
 // Extend Window interface for Tauri
 declare global {
@@ -443,6 +444,15 @@ function AppContent() {
               {settingsTab === 'app' && (
                 <div className="p-4 space-y-4">
                   <div className="text-sm font-medium text-foreground mb-3">Application Settings</div>
+
+                  <div className="flex items-center justify-between pb-3 border-b border-border/50">
+                    <div>
+                      <div className="text-sm font-medium text-foreground">Environment</div>
+                    </div>
+                    <span className="text-xs font-semibold tracking-wide px-2.5 py-1 rounded-md bg-muted text-foreground border border-border">
+                      {getAppMode().toUpperCase()}
+                    </span>
+                  </div>
                   
                   {settingsLoading ? (
                     <div className="flex items-center justify-center py-8">
