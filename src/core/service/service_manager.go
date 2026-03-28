@@ -13,6 +13,7 @@ import (
 
 	// Import integrations to ensure they register themselves
 	_ "caravela-ai/src/integrations/ai"
+	_ "caravela-ai/src/integrations/cursorapp"
 	_ "caravela-ai/src/integrations/gilab"
 	_ "caravela-ai/src/integrations/github"
 	_ "caravela-ai/src/integrations/gmail"
@@ -20,6 +21,7 @@ import (
 	_ "caravela-ai/src/integrations/mcp"
 	_ "caravela-ai/src/integrations/n8n"
 	_ "caravela-ai/src/integrations/slack"
+	_ "caravela-ai/src/integrations/spotifydesktop"
 	_ "caravela-ai/src/integrations/zappier"
 )
 

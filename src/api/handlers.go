@@ -750,11 +750,8 @@ func (h *Handler) PatchAISuggestionV1(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetIntegrationSchemas(w http.ResponseWriter, r *http.Request) {
 	schemas := make([]integrations.IntegrationSchema, 0)
 
-	// Get all registered integration types (known built-ins)
-	integrationTypes := []string{"github", "gitlab", "slack", "jira", "zapier", "n8n", "mcp", "gmail", "ai"}
-
-	for _, integrationType := range integrationTypes {
-		integrationType := integrations.GetIntegrationByName(integrationType)
+	for _, typeName := range integrations.RegisteredIntegrationNames() {
+		integrationType := integrations.GetIntegrationByName(typeName)
 		if integrationType == nil {
 			continue
 		}

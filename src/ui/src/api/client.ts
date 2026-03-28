@@ -313,6 +313,73 @@ export interface FieldValidation {
   errorMessage?: string;
 }
 
+/** Stored agent workflow — AI proposes actions; server executes allowed integration calls. */
+export interface AgentWorkflow {
+  id: number;
+  name: string;
+  description: string;
+  enabled: boolean;
+  source_service_id?: number | null;
+  target_service_id?: number | null;
+  trigger: 'manual' | 'interval' | 'after_fetch';
+  run_interval: string;
+  system_prompt: string;
+  user_prompt_template: string;
+  allowed_service_ids: number[];
+  last_run_at?: string | null;
+  last_run_status?: string;
+  last_run_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AgentWorkflowInput = Omit<
+  AgentWorkflow,
+  'id' | 'last_run_at' | 'last_run_status' | 'last_run_error' | 'created_at' | 'updated_at'
+>;
+
+export interface WorkflowRunResult {
+  workflow_id: number;
+  status: string;
+  reasoning?: string;
+  actions: {
+    service_id: number;
+    action_id: string;
+    params?: Record<string, unknown>;
+    result?: ActionResult;
+    skipped?: string;
+  }[];
+  error?: string;
+}
+
+/** GET /api/workflows/library */
+export interface WorkflowRecipe {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  trigger: 'manual' | 'interval' | 'after_fetch';
+  run_interval: string;
+  source_integration_type?: string;
+  target_integration_type?: string;
+  system_prompt?: string;
+  user_prompt_template: string;
+}
+
+export interface IntegrationPromptExample {
+  id: string;
+  integration_type: string;
+  title: string;
+  hint: string;
+  system_prompt_snippet?: string;
+  user_prompt_snippet?: string;
+}
+
+export interface WorkflowLibraryResponse {
+  recipes: WorkflowRecipe[];
+  prompt_examples: IntegrationPromptExample[];
+}
+
 export interface Service {
   id: number;
   type: string;
@@ -724,6 +791,41 @@ class APIClient {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  }
+
+  // Agent workflows (AI JSON plan → integration actions)
+  async getWorkflowLibrary(): Promise<WorkflowLibraryResponse> {
+    return this.request('/api/workflows/library');
+  }
+
+  async listWorkflows(): Promise<{ workflows: AgentWorkflow[] }> {
+    return this.request('/api/workflows');
+  }
+
+  async createWorkflow(body: AgentWorkflowInput): Promise<AgentWorkflow> {
+    return this.request('/api/workflows', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async getWorkflow(id: number): Promise<AgentWorkflow> {
+    return this.request(`/api/workflows/${id}`);
+  }
+
+  async updateWorkflow(id: number, body: AgentWorkflowInput): Promise<AgentWorkflow> {
+    return this.request(`/api/workflows/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteWorkflow(id: number): Promise<void> {
+    return this.request(`/api/workflows/${id}`, { method: 'DELETE' });
+  }
+
+  async runWorkflow(id: number): Promise<WorkflowRunResult> {
+    return this.request(`/api/workflows/${id}/run`, { method: 'POST' });
   }
 
   // Dev Mode endpoints

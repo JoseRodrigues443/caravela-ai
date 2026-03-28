@@ -2,6 +2,7 @@ package integrations
 
 import (
 	"reflect"
+	"sort"
 	"sync"
 )
 
@@ -24,6 +25,18 @@ func GetIntegrationByName(name string) reflect.Type {
 	defer registryMutex.RUnlock()
 
 	return integrationRegistry[name]
+}
+
+// RegisteredIntegrationNames returns all registered integration type ids, sorted for stable UI/API ordering.
+func RegisteredIntegrationNames() []string {
+	registryMutex.RLock()
+	defer registryMutex.RUnlock()
+	out := make([]string, 0, len(integrationRegistry))
+	for name := range integrationRegistry {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // init registers all available integrations

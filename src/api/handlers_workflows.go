@@ -569,10 +569,16 @@ func (h *Handler) OnFetchSuccessTriggerWorkflows(_ context.Context, result sched
 		log.Printf("workflows: after_fetch list: %v", err)
 		return
 	}
+	now := time.Now()
 	for i := range list {
 		wf := list[i]
 		if !wf.Enabled {
 			continue
+		}
+		if wf.LastRunAt != nil {
+			if d, err := time.ParseDuration(wf.RunInterval); err == nil && now.Sub(*wf.LastRunAt) < d {
+				continue
+			}
 		}
 		go func(w database.AgentWorkflow) {
 			runCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

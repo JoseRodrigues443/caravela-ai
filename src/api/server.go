@@ -145,6 +145,7 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/services/{id}/actions", s.handler.ExecuteServiceAction)
 
 	// Agent workflows (AI plans + integration actions)
+	s.mux.HandleFunc("GET /api/workflows/library", s.handler.GetWorkflowLibrary)
 	s.mux.HandleFunc("GET /api/workflows", s.handler.ListWorkflows)
 	s.mux.HandleFunc("POST /api/workflows", s.handler.CreateWorkflow)
 	s.mux.HandleFunc("GET /api/workflows/{id}", s.handler.GetWorkflow)
@@ -175,6 +176,8 @@ func (s *Server) Start() error {
 	if s.handler.rag != nil {
 		go s.handler.rag.StartBackground(context.Background(), 10*time.Minute)
 	}
+
+	s.handler.StartWorkflowScheduler(context.Background())
 
 	// Ensure all existing services have integration settings
 	if err := s.handler.EnsureIntegrationSettings(); err != nil {
@@ -211,6 +214,8 @@ func (s *Server) StartWithGracefulShutdown(ctx context.Context) error {
 	if s.handler.rag != nil {
 		go s.handler.rag.StartBackground(context.Background(), 10*time.Minute)
 	}
+
+	s.handler.StartWorkflowScheduler(context.Background())
 
 	// Ensure all existing services have integration settings
 	if err := s.handler.EnsureIntegrationSettings(); err != nil {

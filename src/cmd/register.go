@@ -119,6 +119,10 @@ This command allows you to add integrations like GitHub, Slack, Jira, Gmail, etc
 			} else {
 				return fmt.Errorf("n8n requires 'base_url' (or 'endpoint') in config")
 			}
+		case "spotify_desktop":
+			service.Endpoint = "local://spotify-desktop"
+		case "cursor":
+			service.Endpoint = "local://cursor"
 		default:
 			return fmt.Errorf("unsupported service type: %s", serviceType)
 		}

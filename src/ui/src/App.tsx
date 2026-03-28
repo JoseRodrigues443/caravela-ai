@@ -7,6 +7,7 @@ import { IntegrationSelector } from './components/IntegrationSelector';
 import { IntegrationsList } from './components/IntegrationsList';
 import { AISettings } from './components/AISettings';
 import { DevMode } from './components/DevMode';
+import { WorkflowsPanel } from './components/WorkflowsPanel';
 import { NotificationProvider, useNotifications } from './context/NotificationContext';
 import { getAppMode } from './config';
 
@@ -435,99 +436,11 @@ function AppContent() {
         )}
 
         {activeTab === 'workflows' && (
-          <div className="p-4 h-full flex flex-col">
-            <div className="text-sm font-medium text-foreground mb-3">Active Workflows</div>
-            
-            <div className="flex-1 flex flex-col space-y-4">
-              <div className="glass rounded-lg p-4 card-hover cursor-pointer">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="text-sm font-medium text-foreground mb-1">
-                      GitHub PR → Jira Task
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      Automatically creates Jira tasks when new GitHub PRs are opened
-                    </div>
-                    <div className="flex items-center mt-2 space-x-2">
-                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
-                        Active
-                      </span>
-                    </div>
-                  </div>
-                  <div className="w-8 h-8 bg-caravela-teal/20 rounded-lg flex items-center justify-center ml-3">
-                    <div className="flex items-center space-x-1">
-                      <svg viewBox={icons.github.viewBox} fill="currentColor" className="w-3 h-3 text-caravela-teal">
-                        <path d={icons.github.path} />
-                      </svg>
-                      <svg viewBox={icons.jira.viewBox} fill="currentColor" className="w-3 h-3 text-caravela-teal">
-                        <path d={icons.jira.path} />
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="glass rounded-lg p-4 card-hover cursor-pointer">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="text-sm font-medium text-foreground mb-1">
-                      Calendar → Slack
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      Sends notifications to Slack when calendar events are created
-                    </div>
-                    <div className="flex items-center mt-2 space-x-2">
-                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-caravela-teal/20 text-caravela-teal">
-                        Active
-                      </span>
-                    </div>
-                  </div>
-                  <div className="w-8 h-8 bg-caravela-blue/20 rounded-lg flex items-center justify-center ml-3">
-                    <div className="flex items-center space-x-1">
-                      <svg viewBox={icons.calendar.viewBox} fill="currentColor" className="w-3 h-3 text-caravela-blue">
-                        <path d={icons.calendar.path} />
-                      </svg>
-                      <svg viewBox={icons.slack.viewBox} fill="currentColor" className="w-3 h-3 text-caravela-blue">
-                        <path d={icons.slack.path} />
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="glass rounded-lg p-4 card-hover cursor-pointer">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="text-sm font-medium text-foreground mb-1">
-                      Jira → GitHub
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      Updates GitHub issues when Jira tickets change status
-                    </div>
-                    <div className="flex items-center mt-2 space-x-2">
-                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-600 dark:text-yellow-500">
-                        Paused
-                      </span>
-                    </div>
-                  </div>
-                  <div className="w-8 h-8 bg-caravela-blue/20 rounded-lg flex items-center justify-center ml-3">
-                    <div className="flex items-center space-x-1">
-                      <svg viewBox={icons.jira.viewBox} fill="currentColor" className="w-3 h-3 text-caravela-blue">
-                        <path d={icons.jira.path} />
-                      </svg>
-                      <svg viewBox={icons.github.viewBox} fill="currentColor" className="w-3 h-3 text-caravela-blue">
-                        <path d={icons.github.path} />
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <button className="w-full mt-6 p-3 border-2 border-dashed border-border rounded-lg text-muted-foreground hover:border-caravela-teal hover:text-caravela-teal transition-colors">
-              <span className="text-sm">+ Create New Workflow</span>
-            </button>
-          </div>
+          <WorkflowsPanel
+            onStatsRefresh={() => {
+              void apiClient.getStats().then(setHomeStats).catch(() => {});
+            }}
+          />
         )}
 
         {activeTab === 'integrations' && (
