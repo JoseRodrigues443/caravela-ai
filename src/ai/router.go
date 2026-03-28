@@ -2,7 +2,9 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"sync"
 )
 
@@ -93,7 +95,24 @@ func (r *AIRouter) Complete(ctx context.Context, req *CompletionRequest) (*Compl
 		req.Model = r.config.LocalModel
 	}
 
-	return provider.Complete(ctx, req)
+	reqJSON, err := json.Marshal(req)
+	if err != nil {
+		reqJSON = []byte(`"(marshal failed)"`)
+	}
+
+	resp, err := provider.Complete(ctx, req)
+	if err != nil {
+		log.Printf("ai complete error: request=%s err=%v", string(reqJSON), err)
+		return nil, err
+	}
+
+	respJSON, err := json.Marshal(resp)
+	if err != nil {
+		respJSON = []byte(`"(marshal failed)"`)
+	}
+	log.Printf("ai complete: request=%s response=%s", string(reqJSON), string(respJSON))
+
+	return resp, nil
 }
 
 // StreamComplete routes a streaming completion request to the appropriate provider

@@ -85,9 +85,10 @@ const (
 
 // Config represents AI configuration
 type Config struct {
-	Mode        ProviderMode `json:"mode"`
-	PrivacyMode bool         `json:"privacyMode"`
-	LocalModel  string       `json:"localModel"` // "llama3.2:3b"
+	Mode            ProviderMode `json:"mode"`
+	PrivacyMode     bool           `json:"privacyMode"`
+	LocalModel      string         `json:"localModel"` // "llama3.2:3b"
+	EmbeddingModel  string         `json:"embeddingModel,omitempty"` // e.g. "nomic-embed-text" for RAG
 }
 
 // Event represents an event that needs AI processing

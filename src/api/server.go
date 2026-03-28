@@ -50,6 +50,13 @@ func NewServer(repo *database.Repository, store database.DataStore, addr string)
 
 	handler := NewHandler(repo, store, sched)
 	handler.SetWebSocketHub(wsHub)
+	sched.SetFetchSuccessHook(func(ctx context.Context, result scheduler.FetchResult) {
+		_ = ctx
+		if handler.rag != nil {
+			handler.rag.ScheduleAfterFetch()
+			log.Printf("RAG analysis scheduled after fetch (service %d, %s)", result.ServiceID, result.IntegrationType)
+		}
+	})
 	mux := http.NewServeMux()
 
 	s := &Server{
@@ -110,6 +117,8 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/v1/ai/models/pull", s.handler.aiHandler.PullModel)
 	s.mux.HandleFunc("PUT /api/v1/ai/settings", s.handler.aiHandler.UpdateSettings)
 	s.mux.HandleFunc("GET /api/v1/ai/settings", s.handler.aiHandler.GetSettings)
+	s.mux.HandleFunc("GET /api/v1/ai/suggestions", s.handler.ListAISuggestionsV1)
+	s.mux.HandleFunc("PATCH /api/v1/ai/suggestions/{id}", s.handler.PatchAISuggestionV1)
 
 	// Integration management endpoints
 	s.mux.HandleFunc("GET /api/integrations/schemas", s.handler.GetIntegrationSchemas)
@@ -152,6 +161,10 @@ func (s *Server) Start() error {
 		log.Printf("Warning: Failed to start scheduler: %v", err)
 	}
 
+	if s.handler.rag != nil {
+		go s.handler.rag.StartBackground(context.Background(), 10*time.Minute)
+	}
+
 	// Ensure all existing services have integration settings
 	if err := s.handler.EnsureIntegrationSettings(); err != nil {
 		log.Printf("Warning: Failed to ensure integration settings: %v", err)
@@ -183,6 +196,10 @@ func (s *Server) StartWithGracefulShutdown(ctx context.Context) error {
 		log.Printf("Warning: Failed to start scheduler: %v", err)
 	}
 	defer s.scheduler.Stop()
+
+	if s.handler.rag != nil {
+		go s.handler.rag.StartBackground(context.Background(), 10*time.Minute)
+	}
 
 	// Ensure all existing services have integration settings
 	if err := s.handler.EnsureIntegrationSettings(); err != nil {

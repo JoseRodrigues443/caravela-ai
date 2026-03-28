@@ -16,6 +16,7 @@ import (
 type AIHandler struct {
 	eventProcessor *services.EventProcessor
 	aiRouter       *ai.AIRouter
+	ollamaLocal    *providers.OllamaProvider
 	dataStore      database.DataStore
 }
 
@@ -44,8 +45,33 @@ func NewAIHandler(dataStore database.DataStore) *AIHandler {
 	return &AIHandler{
 		eventProcessor: eventProcessor,
 		aiRouter:       aiRouter,
+		ollamaLocal:    ollamaProvider,
 		dataStore:      dataStore,
 	}
+}
+
+func (h *AIHandler) embeddingModel() string {
+	c := h.aiRouter.GetConfig()
+	if c != nil && c.EmbeddingModel != "" {
+		return c.EmbeddingModel
+	}
+	return "nomic-embed-text"
+}
+
+// Embed returns an embedding vector for RAG (Ollama /api/embed).
+func (h *AIHandler) Embed(ctx context.Context, text string) ([]float32, error) {
+	if h.ollamaLocal == nil {
+		return nil, fmt.Errorf("ollama provider not configured")
+	}
+	return h.ollamaLocal.Embed(ctx, h.embeddingModel(), text)
+}
+
+// EmbedMany embeds multiple texts in one call when supported by Ollama.
+func (h *AIHandler) EmbedMany(ctx context.Context, texts []string) ([][]float32, error) {
+	if h.ollamaLocal == nil {
+		return nil, fmt.Errorf("ollama provider not configured")
+	}
+	return h.ollamaLocal.EmbedMany(ctx, h.embeddingModel(), texts)
 }
 
 // checkAIEnabled checks if AI features are enabled

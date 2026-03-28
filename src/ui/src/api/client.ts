@@ -163,11 +163,36 @@ export interface Stats {
   messages: number;
   channels: number;
   users: number;
+  /** Registered services with active=true */
+  active_integrations: number;
+  /** Integration settings with enabled sync (scheduled automation jobs) */
+  active_workflows: number;
+}
+
+/** Persisted RAG-backed insight (matches GET /api/v1/ai/suggestions). */
+export interface AIInsightCard {
+  id: string;
+  title: string;
+  summary: string;
+  severity?: string;
+  category?: string;
+  evidence_chunk_ids?: number[];
+  entity_refs?: { table: string; id: string }[];
+  state: string;
+  tags?: string[];
+  pinned_until?: string | null;
+  dedup_key?: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface AISuggestion {
   suggestion: string;
   timestamp: string;
+  /** Present when RAG has generated insight cards (same shape as v1 API). */
+  insights?: AIInsightCard[];
+  events_analyzed?: number;
+  error?: string;
 }
 
 export interface AISettings {
@@ -485,6 +510,27 @@ class APIClient {
   // AI
   async getAISuggestions(): Promise<AISuggestion> {
     return this.request('/api/ai/suggestions');
+  }
+
+  async listAISuggestions(
+    limit: number = 20,
+    offset: number = 0
+  ): Promise<{ data: AIInsightCard[]; count: number }> {
+    const params = new URLSearchParams({
+      limit: limit.toString(),
+      offset: offset.toString(),
+    });
+    return this.request(`/api/v1/ai/suggestions?${params}`);
+  }
+
+  async patchAISuggestion(
+    id: string,
+    body: { state?: string; tags?: string[]; pinned_until?: string | null }
+  ): Promise<{ status: string }> {
+    return this.request(`/api/v1/ai/suggestions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
   }
 
   async getAISettings(): Promise<AISettings> {

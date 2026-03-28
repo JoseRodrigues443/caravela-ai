@@ -21,6 +21,11 @@ func NewStore(db *sql.DB) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// DB exposes the underlying SQLite connection for subsystems such as RAG indexing.
+func (s *Store) DB() *sql.DB {
+	return s.db
+}
+
 // StoreUser stores a generic user in the database
 func (s *Store) StoreUser(user *integrations.GenericUser) error {
 	metadata, err := json.Marshal(user.Metadata)

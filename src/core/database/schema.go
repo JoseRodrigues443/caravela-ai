@@ -90,6 +90,57 @@ func InitializeSchema(db *sql.DB) error {
 		return fmt.Errorf("failed to create integration settings table: %w", err)
 	}
 
+	if err := createRAGTables(db); err != nil {
+		return fmt.Errorf("failed to create RAG tables: %w", err)
+	}
+
+	return nil
+}
+
+func createRAGTables(db *sql.DB) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS rag_ingestion_cursors (
+			source_table TEXT PRIMARY KEY,
+			watermark_ts TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS rag_chunks (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			source_table TEXT NOT NULL,
+			entity_id TEXT NOT NULL,
+			chunk_index INTEGER NOT NULL,
+			content_hash TEXT NOT NULL,
+			body TEXT NOT NULL,
+			metadata TEXT,
+			embedding_json TEXT,
+			embed_model TEXT,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE(source_table, entity_id, chunk_index, content_hash)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_rag_chunks_source_entity ON rag_chunks(source_table, entity_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_rag_chunks_created ON rag_chunks(created_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS ai_suggestions (
+			id TEXT PRIMARY KEY,
+			title TEXT NOT NULL,
+			summary TEXT NOT NULL,
+			severity TEXT,
+			category TEXT,
+			evidence_chunk_ids TEXT,
+			entity_refs TEXT,
+			state TEXT NOT NULL DEFAULT 'active',
+			tags TEXT,
+			pinned_until TIMESTAMP,
+			dedup_key TEXT,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ai_suggestions_state ON ai_suggestions(state)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_suggestions_dedup ON ai_suggestions(dedup_key) WHERE dedup_key IS NOT NULL AND dedup_key != ''`,
+	}
+	for _, q := range stmts {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

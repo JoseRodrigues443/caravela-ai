@@ -309,6 +309,105 @@ func (o *OllamaProvider) EnsureModelExists(ctx context.Context, model string) er
 	return o.PullModel(ctx, model)
 }
 
+// OllamaEmbedRequest is the request body for POST /api/embed.
+type OllamaEmbedRequest struct {
+	Model  string `json:"model"`
+	Input  any    `json:"input"` // string or []string
+	Prompt string `json:"prompt,omitempty"`
+}
+
+// OllamaEmbedResponse is the response from POST /api/embed (single input).
+type OllamaEmbedResponse struct {
+	Embedding []float64 `json:"embedding"`
+}
+
+// Embed returns a single embedding vector for the given text using Ollama's /api/embed.
+func (o *OllamaProvider) Embed(ctx context.Context, model, input string) ([]float32, error) {
+	if model == "" {
+		model = o.defaultModel
+	}
+	reqBody, err := json.Marshal(OllamaEmbedRequest{Model: model, Input: input})
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal embed request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/api/embed", bytes.NewBuffer(reqBody))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create embed request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := o.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("embed request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("ollama embed error %d: %s", resp.StatusCode, string(body))
+	}
+	var out OllamaEmbedResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("failed to decode embed response: %w", err)
+	}
+	vec := make([]float32, len(out.Embedding))
+	for i, v := range out.Embedding {
+		vec[i] = float32(v)
+	}
+	return vec, nil
+}
+
+// EmbedMany embeds multiple strings in one request when Ollama accepts an array input.
+func (o *OllamaProvider) EmbedMany(ctx context.Context, model string, inputs []string) ([][]float32, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	if model == "" {
+		model = o.defaultModel
+	}
+	reqBody, err := json.Marshal(OllamaEmbedRequest{Model: model, Input: inputs})
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal embed request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/api/embed", bytes.NewBuffer(reqBody))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create embed request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := o.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("embed request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ollama embed error %d: %s", resp.StatusCode, string(body))
+	}
+	var multi struct {
+		Embeddings [][]float64 `json:"embeddings"`
+	}
+	if err := json.Unmarshal(body, &multi); err == nil && len(multi.Embeddings) > 0 {
+		out := make([][]float32, len(multi.Embeddings))
+		for i, e := range multi.Embeddings {
+			out[i] = make([]float32, len(e))
+			for j, v := range e {
+				out[i][j] = float32(v)
+			}
+		}
+		return out, nil
+	}
+	var single OllamaEmbedResponse
+	if err := json.Unmarshal(body, &single); err != nil {
+		return nil, fmt.Errorf("failed to decode embed response: %w", err)
+	}
+	vec := make([]float32, len(single.Embedding))
+	for i, v := range single.Embedding {
+		vec[i] = float32(v)
+	}
+	return [][]float32{vec}, nil
+}
+
 // PullModel downloads a model from Ollama
 func (o *OllamaProvider) PullModel(ctx context.Context, model string) error {
 	// Create pull request

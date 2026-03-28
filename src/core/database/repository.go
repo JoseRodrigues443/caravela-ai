@@ -740,5 +740,23 @@ func (r *Repository) GetStats() (map[string]interface{}, error) {
 	}
 	stats["users"] = userCount
 
+	// Active integrations (registered services)
+	var activeIntegrations int
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM services WHERE active = TRUE").Scan(&activeIntegrations); err != nil {
+		return nil, fmt.Errorf("failed to count active services: %w", err)
+	}
+	stats["active_integrations"] = activeIntegrations
+
+	// Enabled scheduled syncs (integration_settings + active service) — home “Active Workflows” card
+	var activeWorkflows int
+	if err := r.db.QueryRow(`
+		SELECT COUNT(*) FROM integration_settings iset
+		INNER JOIN services s ON iset.service_id = s.id
+		WHERE iset.enabled = TRUE AND s.active = TRUE
+	`).Scan(&activeWorkflows); err != nil {
+		return nil, fmt.Errorf("failed to count enabled integration schedules: %w", err)
+	}
+	stats["active_workflows"] = activeWorkflows
+
 	return stats, nil
 }

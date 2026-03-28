@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useTheme } from './hooks/useTheme';
 import { useSettings } from './hooks/useSettings';
 import { icons } from './icons';
-import { apiClient, GenericNotification, AISuggestion, Service } from './api/client';
+import { apiClient, GenericNotification, AISuggestion, AIInsightCard, Service, Stats } from './api/client';
 import { IntegrationSelector } from './components/IntegrationSelector';
 import { IntegrationsList } from './components/IntegrationsList';
 import { AISettings } from './components/AISettings';
@@ -24,10 +24,14 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState('home');
   const [recentNotifications, setRecentNotifications] = useState<GenericNotification[]>([]);
   const [aiSuggestion, setAiSuggestion] = useState<AISuggestion | null>(null);
+  /** Loaded from GET /api/v1/ai/suggestions (not only legacy /api/ai/suggestions `insights`). */
+  const [aiInsights, setAiInsights] = useState<AIInsightCard[]>([]);
+  const [insightOpenId, setInsightOpenId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showIntegrationModal, setShowIntegrationModal] = useState(false);
   const [integrationRefreshTrigger, setIntegrationRefreshTrigger] = useState(0);
   const [settingsTab, setSettingsTab] = useState('app');
+  const [homeStats, setHomeStats] = useState<Stats | null>(null);
   
   const { connectionStatus, notificationPermission, requestNotificationPermission } = useNotifications();
   
@@ -46,30 +50,65 @@ function AppContent() {
   // Fetch data on component mount
   useEffect(() => {
     const fetchData = async () => {
+      setLoading(true);
       try {
-        setLoading(true);
-        const [notificationsResponse, aiResponse] = await Promise.all([
+        const settled = await Promise.allSettled([
           apiClient.getNotifications(5, 0),
-          apiClient.getAISuggestions()
+          apiClient.getAISuggestions(),
+          apiClient.getStats(),
+          apiClient.listAISuggestions(12, 0),
         ]);
-        
-        setRecentNotifications(notificationsResponse.data || []);
-        setAiSuggestion(aiResponse);
-      } catch (error) {
-        console.error('Failed to fetch data:', error);
-        // Set fallback data
-        setRecentNotifications([]);
-        
-        // Check if the error is due to AI being disabled
-        const errorMessage = error instanceof Error ? error.message : 'Failed to fetch data';
-        if (errorMessage.includes('AI features are disabled')) {
-          setAiSuggestion({ 
-            suggestion: "AI features are disabled. Enable AI in settings to get suggestions.", 
-            timestamp: new Date().toISOString() 
-          });
+
+        if (settled[0].status === 'fulfilled') {
+          setRecentNotifications(settled[0].value.data || []);
         } else {
-          setAiSuggestion({ suggestion: "Lets make the world greater together", timestamp: new Date().toISOString() });
+          console.error(settled[0].reason);
+          setRecentNotifications([]);
         }
+
+        if (settled[1].status === 'fulfilled') {
+          setAiSuggestion(settled[1].value);
+        } else {
+          const msg =
+            settled[1].reason instanceof Error
+              ? settled[1].reason.message
+              : 'Failed to fetch data';
+          console.error(settled[1].reason);
+          if (msg.includes('AI features are disabled')) {
+            setAiSuggestion({
+              suggestion:
+                'AI features are disabled. Enable AI in settings to get suggestions.',
+              timestamp: new Date().toISOString(),
+            });
+          } else {
+            setAiSuggestion({
+              suggestion: 'Lets make the world greater together',
+              timestamp: new Date().toISOString(),
+            });
+          }
+        }
+
+        if (settled[2].status === 'fulfilled') {
+          setHomeStats(settled[2].value);
+        } else {
+          console.error(settled[2].reason);
+          setHomeStats(null);
+        }
+
+        if (settled[3].status === 'fulfilled') {
+          setAiInsights(settled[3].value.data ?? []);
+        } else {
+          setAiInsights([]);
+        }
+      } catch (error) {
+        console.error('Failed to fetch home data:', error);
+        setRecentNotifications([]);
+        setHomeStats(null);
+        setAiInsights([]);
+        setAiSuggestion({
+          suggestion: 'Lets make the world greater together',
+          timestamp: new Date().toISOString(),
+        });
       } finally {
         setLoading(false);
       }
@@ -77,6 +116,26 @@ function AppContent() {
 
     fetchData();
   }, []);
+
+  const dismissInsight = async (id: string) => {
+    try {
+      await apiClient.patchAISuggestion(id, { state: 'dismissed' });
+      setAiInsights((prev) => prev.filter((c) => c.id !== id));
+      setAiSuggestion((prev) => {
+        if (!prev?.insights) return prev;
+        return {
+          ...prev,
+          insights: prev.insights.filter((c) => c.id !== id),
+        };
+      });
+      if (insightOpenId === id) setInsightOpenId(null);
+    } catch (e) {
+      console.error('Dismiss insight failed:', e);
+    }
+  };
+
+  const aiDisabled =
+    !!aiSuggestion?.suggestion?.includes('AI features are disabled');
 
   // Handle dark mode toggle directly from settings
   const handleDarkModeToggle = async () => {
@@ -89,8 +148,8 @@ function AppContent() {
   const handleIntegrationSuccess = (service: Service) => {
     console.log('Integration registered successfully:', service);
     setShowIntegrationModal(false);
-    // Trigger a refresh of the integrations list
-    setIntegrationRefreshTrigger(prev => prev + 1);
+    setIntegrationRefreshTrigger((prev) => prev + 1);
+    void apiClient.getStats().then(setHomeStats).catch(() => {});
   };
 
   // Helper function to get notification color based on source
@@ -259,6 +318,84 @@ function AppContent() {
       <div className="flex-1 overflow-y-auto">
         {activeTab === 'home' && (
           <div className="p-4 space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="glass border-caravela-teal/30 rounded-lg p-3 card-hover">
+                <div className="text-lg font-bold text-caravela-teal">
+                  {loading || homeStats === null ? '—' : homeStats.active_workflows}
+                </div>
+                <div className="text-xs text-muted-foreground">Active Workflows</div>
+              </div>
+              <div className="glass border-caravela-blue/30 rounded-lg p-3 card-hover">
+                <div className="text-lg font-bold text-caravela-blue">
+                  {loading || homeStats === null ? '—' : homeStats.active_integrations}
+                </div>
+                <div className="text-xs text-muted-foreground">Integrations</div>
+              </div>
+            </div>
+
+            {!aiDisabled && (
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                  Relevant AI insights
+                </div>
+                {loading ? (
+                  <div className="text-xs text-muted-foreground">Loading insights…</div>
+                ) : aiInsights.length > 0 ? (
+                  <div className="space-y-2">
+                    {aiInsights.map((card: AIInsightCard) => {
+                      const expanded = insightOpenId === card.id;
+                      return (
+                        <div
+                          key={card.id}
+                          className="glass border border-caravela-teal/25 rounded-lg p-3 text-left"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              className="flex-1 text-left min-w-0"
+                              onClick={() =>
+                                setInsightOpenId(expanded ? null : card.id)
+                              }
+                            >
+                              <div className="text-sm font-medium text-foreground">
+                                {card.title}
+                              </div>
+                              {card.severity && (
+                                <span className="inline-block mt-1 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                  {card.severity}
+                                  {card.category ? ` · ${card.category}` : ''}
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className="text-xs text-muted-foreground hover:text-foreground shrink-0"
+                              onClick={() => dismissInsight(card.id)}
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                          {expanded && (
+                            <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
+                              {card.summary}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    No insights yet. Analysis runs shortly after each successful
+                    integration sync (and periodically as a fallback). Ensure Ollama
+                    is running with your chat model and{' '}
+                    <code className="text-[11px] bg-muted px-1 rounded">nomic-embed-text</code>{' '}
+                    for embeddings.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="glass border-caravela-teal/30 rounded-lg p-4">
               <div className="flex items-center space-x-3">
                 <svg viewBox={icons.AI.viewBox} fill="currentColor" className="w-10 h-10 rounded-lg text-caravela-teal">
@@ -279,17 +416,6 @@ function AppContent() {
                     </div>
                   )}
                 </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="glass border-caravela-teal/30 rounded-lg p-3 card-hover">
-                <div className="text-lg font-bold text-caravela-teal">3</div>
-                <div className="text-xs text-muted-foreground">Active Workflows</div>
-              </div>
-              <div className="glass border-caravela-blue/30 rounded-lg p-3 card-hover">
-                <div className="text-lg font-bold text-caravela-blue">3</div>
-                <div className="text-xs text-muted-foreground">Integrations</div>
               </div>
             </div>
 

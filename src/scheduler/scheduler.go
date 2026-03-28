@@ -15,14 +15,15 @@ import (
 
 // Scheduler handles automatic fetching of integration data
 type Scheduler struct {
-	store      database.DataStore
-	wsHub      WebSocketHub // Interface for WebSocket notifications
-	mu         sync.RWMutex
-	running    bool
-	stopCh     chan struct{}
-	wg         sync.WaitGroup
-	fetchQueue chan FetchRequest
-	workers    int
+	store           database.DataStore
+	wsHub           WebSocketHub // Interface for WebSocket notifications
+	onFetchSuccess  FetchSuccessHook
+	mu              sync.RWMutex
+	running         bool
+	stopCh          chan struct{}
+	wg              sync.WaitGroup
+	fetchQueue      chan FetchRequest
+	workers         int
 }
 
 // WebSocketHub interface for broadcasting notifications
@@ -48,12 +49,17 @@ type FetchRequest struct {
 
 // FetchResult represents the result of a fetch operation
 type FetchResult struct {
-	ServiceID  int64
-	Success    bool
-	Error      error
-	FetchTime  time.Time
-	DataCounts map[string]int // e.g., {"users": 10, "issues": 25}
+	ServiceID         int64
+	IntegrationType string
+	Success           bool
+	Error             error
+	FetchTime         time.Time
+	DataCounts        map[string]int // e.g., {"users": 10, "issues": 25}
 }
+
+// FetchSuccessHook is invoked after a successful integration fetch, once settings are persisted.
+// Implementations should return quickly; heavy work should run in a new goroutine if needed.
+type FetchSuccessHook func(ctx context.Context, result FetchResult)
 
 // NewScheduler creates a new scheduler instance
 func NewScheduler(store database.DataStore, wsHub WebSocketHub, workers int) *Scheduler {
@@ -68,6 +74,13 @@ func NewScheduler(store database.DataStore, wsHub WebSocketHub, workers int) *Sc
 		fetchQueue: make(chan FetchRequest, 100), // Buffer up to 100 requests
 		stopCh:     make(chan struct{}),
 	}
+}
+
+// SetFetchSuccessHook registers a callback run after each successful fetch (optional).
+func (s *Scheduler) SetFetchSuccessHook(hook FetchSuccessHook) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onFetchSuccess = hook
 }
 
 // Start begins the scheduler operation
@@ -271,9 +284,10 @@ func (s *Scheduler) worker(ctx context.Context, workerID int) {
 // processFetchRequest executes a fetch request and returns the result
 func (s *Scheduler) processFetchRequest(ctx context.Context, request FetchRequest) FetchResult {
 	result := FetchResult{
-		ServiceID:  request.ServiceID,
-		FetchTime:  time.Now(),
-		DataCounts: make(map[string]int),
+		ServiceID:       request.ServiceID,
+		IntegrationType: request.IntegrationType,
+		FetchTime:       time.Now(),
+		DataCounts:      make(map[string]int),
 	}
 
 	// Get the integration type
@@ -569,8 +583,31 @@ func (s *Scheduler) updateFetchResult(result FetchResult) error {
 		}
 	}
 
-	return s.store.UpdateIntegrationSettings(settings)
+	if err := s.store.UpdateIntegrationSettings(settings); err != nil {
+		return err
+	}
+
+	s.mu.RLock()
+	hook := s.onFetchSuccess
+	s.mu.RUnlock()
+
+	if result.Success && hook != nil {
+		resCopy := result
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					log.Printf("fetch success hook panic: %v", r)
+				}
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+			defer cancel()
+			hook(ctx, resCopy)
+		}()
+	}
+
+	return nil
 }
+
 
 // TriggerFetch manually triggers a fetch for a specific service
 func (s *Scheduler) TriggerFetch(ctx context.Context, serviceID int64) error {

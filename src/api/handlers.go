@@ -14,6 +14,7 @@ import (
 	"caravela-ai/src/ai"
 	"caravela-ai/src/core/database"
 	"caravela-ai/src/integrations"
+	"caravela-ai/src/rag"
 	"caravela-ai/src/scheduler"
 )
 
@@ -22,16 +23,47 @@ type Handler struct {
 	repo      *database.Repository
 	store     database.DataStore
 	aiHandler *AIHandler
+	rag       *rag.Service
 	wsHub     *WebSocketHub
 	scheduler *scheduler.Scheduler
 }
 
+type aiEmbedAdapter struct {
+	h *AIHandler
+}
+
+func (a *aiEmbedAdapter) Embed(ctx context.Context, text string) ([]float32, error) {
+	return a.h.Embed(ctx, text)
+}
+
+func (a *aiEmbedAdapter) EmbedMany(ctx context.Context, texts []string) ([][]float32, error) {
+	return a.h.EmbedMany(ctx, texts)
+}
+
 // NewHandler creates a new API handler
 func NewHandler(repo *database.Repository, store database.DataStore, sched *scheduler.Scheduler) *Handler {
+	aiHandler := NewAIHandler(store)
+	embedModel := "nomic-embed-text"
+	chatModel := "llama3.2:3b"
+	if cfg := aiHandler.aiRouter.GetConfig(); cfg != nil {
+		if cfg.EmbeddingModel != "" {
+			embedModel = cfg.EmbeddingModel
+		}
+		if cfg.LocalModel != "" {
+			chatModel = cfg.LocalModel
+		}
+	}
+	ragSvc := rag.NewService(store.GetStore().DB(), &aiEmbedAdapter{aiHandler}, aiHandler.aiRouter, embedModel, chatModel)
+	ragSvc.AllowAI = func() bool {
+		s, err := store.GetAISettings()
+		return err == nil && s != nil && s.AllowAI
+	}
+
 	return &Handler{
 		repo:      repo,
 		store:     store,
-		aiHandler: NewAIHandler(store),
+		aiHandler: aiHandler,
+		rag:       ragSvc,
 		scheduler: sched,
 	}
 }
@@ -535,6 +567,22 @@ func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.rag != nil {
+		list, err := h.rag.ListActive(8, 0)
+		if err == nil && len(list) > 0 {
+			titles := make([]string, 0, len(list))
+			for _, s := range list {
+				titles = append(titles, s.Title)
+			}
+			respondJSON(w, http.StatusOK, map[string]interface{}{
+				"suggestion": strings.Join(titles, " · "),
+				"timestamp":  time.Now().Format(time.RFC3339),
+				"insights":   list,
+			})
+			return
+		}
+	}
+
 	// Get open Pull Requests to analyze (max 5)
 	prs, err := h.repo.GetAllPullRequests(5, 0)
 	if err != nil {
@@ -628,6 +676,68 @@ func (h *Handler) GetAISuggestions(w http.ResponseWriter, r *http.Request) {
 		"events_analyzed": len(prs) + len(issues) + len(messages),
 		"timestamp":       time.Now().Format(time.RFC3339),
 	})
+}
+
+// ListAISuggestionsV1 handles GET /api/v1/ai/suggestions
+func (h *Handler) ListAISuggestionsV1(w http.ResponseWriter, r *http.Request) {
+	if !h.aiHandler.checkAIEnabled(w, r) {
+		return
+	}
+	if h.rag == nil {
+		respondJSON(w, http.StatusOK, map[string]interface{}{"data": []any{}, "count": 0})
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	list, err := h.rag.ListActive(limit, offset)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"data": list, "count": len(list)})
+}
+
+// PatchAISuggestionV1 handles PATCH /api/v1/ai/suggestions/{id}
+func (h *Handler) PatchAISuggestionV1(w http.ResponseWriter, r *http.Request) {
+	if !h.aiHandler.checkAIEnabled(w, r) {
+		return
+	}
+	if h.rag == nil {
+		respondError(w, http.StatusServiceUnavailable, "Insight service unavailable")
+		return
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		respondError(w, http.StatusBadRequest, "missing suggestion id")
+		return
+	}
+	var req struct {
+		State       *string   `json:"state"`
+		Tags        *[]string `json:"tags"`
+		PinnedUntil *string   `json:"pinned_until"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	var pinned *time.Time
+	if req.PinnedUntil != nil && *req.PinnedUntil != "" {
+		t, err := time.Parse(time.RFC3339Nano, *req.PinnedUntil)
+		if err != nil {
+			t, err = time.Parse(time.RFC3339, *req.PinnedUntil)
+		}
+		if err == nil {
+			pinned = &t
+		}
+	}
+	if err := h.rag.Patch(id, req.State, req.Tags, pinned); err != nil {
+		respondError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // GetIntegrationSchemas handles GET /api/integrations/schemas
