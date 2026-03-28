@@ -164,4 +164,35 @@ type DataStore interface {
 	GetTables() ([]string, error)
 	GetTableData(tableName string, limit, offset int, filters map[string]string) ([]map[string]interface{}, error)
 	GetTableDataCount(tableName string, filters map[string]string) (int, error)
+
+	// Agent workflows (AI-driven multi-integration automation)
+	ListAgentWorkflows() ([]AgentWorkflow, error)
+	GetAgentWorkflowByID(id int64) (*AgentWorkflow, error)
+	CreateAgentWorkflow(w *AgentWorkflow) error
+	UpdateAgentWorkflow(w *AgentWorkflow) error
+	DeleteAgentWorkflow(id int64) error
+	ListAgentWorkflowsForScheduling() ([]AgentWorkflow, error)
+	ListAgentWorkflowsAfterFetchForService(serviceID int64) ([]AgentWorkflow, error)
+	UpdateAgentWorkflowLastRun(id int64, lastRunAt time.Time, status, errMsg string) error
+}
+
+// AgentWorkflow is a user-defined automation: prompts + trigger + allowed services;
+// the AI returns a JSON plan of integration actions to execute.
+type AgentWorkflow struct {
+	ID                 int64      `json:"id"`
+	Name               string     `json:"name"`
+	Description        string     `json:"description"`
+	Enabled            bool       `json:"enabled"`
+	SourceServiceID    *int64     `json:"source_service_id,omitempty"`
+	TargetServiceID    *int64     `json:"target_service_id,omitempty"`
+	Trigger            string     `json:"trigger"` // manual | interval | after_fetch
+	RunInterval        string     `json:"run_interval"`
+	SystemPrompt       string     `json:"system_prompt"`
+	UserPromptTemplate string     `json:"user_prompt_template"`
+	AllowedServiceIDs  []int64    `json:"allowed_service_ids"`
+	LastRunAt          *time.Time `json:"last_run_at,omitempty"`
+	LastRunStatus      string     `json:"last_run_status,omitempty"`
+	LastRunError       string     `json:"last_run_error,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }

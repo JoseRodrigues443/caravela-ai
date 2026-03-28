@@ -140,7 +140,7 @@ func ingestIssues(ctx context.Context, db *sql.DB, emb Embedder, embedModel stri
 			maxTS = ts
 		}
 		body := fmt.Sprintf("Issue [%s] %s\n%s\nURL: %s", status, title, desc, url)
-		meta, _ := json.Marshal(map[string]string{"source_table": "issues", "entity_id": id, "source": source, "url": url})
+		meta, _ := json.Marshal(map[string]string{"source_table": "issues", "entity_id": id, "source": source, "url": url, "title": title})
 		if err := replaceEntityChunks(ctx, db, emb, embedModel, "issues", id, string(meta), body); err != nil {
 			return err
 		}
@@ -180,7 +180,7 @@ func ingestPullRequests(ctx context.Context, db *sql.DB, emb Embedder, embedMode
 			maxTS = ts
 		}
 		body := fmt.Sprintf("Pull request [%s] %s\n%s → %s\n%s\nURL: %s", status, title, sb, tb, desc, url)
-		meta, _ := json.Marshal(map[string]string{"source_table": "pull_requests", "entity_id": id, "source": source, "url": url})
+		meta, _ := json.Marshal(map[string]string{"source_table": "pull_requests", "entity_id": id, "source": source, "url": url, "title": title})
 		if err := replaceEntityChunks(ctx, db, emb, embedModel, "pull_requests", id, string(meta), body); err != nil {
 			return err
 		}

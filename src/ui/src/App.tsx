@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useTheme } from './hooks/useTheme';
 import { useSettings } from './hooks/useSettings';
 import { icons } from './icons';
-import { apiClient, GenericNotification, AISuggestion, AIInsightCard, Service, Stats } from './api/client';
+import { apiClient, AISuggestion, AIInsightCard, Service, Stats } from './api/client';
 import { IntegrationSelector } from './components/IntegrationSelector';
 import { IntegrationsList } from './components/IntegrationsList';
 import { AISettings } from './components/AISettings';
@@ -22,7 +22,6 @@ const isTauri = globalThis.window?.__TAURI__ !== undefined;
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState('home');
-  const [recentNotifications, setRecentNotifications] = useState<GenericNotification[]>([]);
   const [aiSuggestion, setAiSuggestion] = useState<AISuggestion | null>(null);
   /** Loaded from GET /api/v1/ai/suggestions (not only legacy /api/ai/suggestions `insights`). */
   const [aiInsights, setAiInsights] = useState<AIInsightCard[]>([]);
@@ -47,33 +46,29 @@ function AppContent() {
   // Debug logging
   console.log('App render - settings:', settings, 'loading:', settingsLoading);
 
-  // Fetch data on component mount
+  // Fetch data on component mount (cancelled flag avoids Strict Mode double-mount
+  // racing two requests and the losing call wiping insights with [].)
   useEffect(() => {
+    let cancelled = false;
     const fetchData = async () => {
       setLoading(true);
       try {
         const settled = await Promise.allSettled([
-          apiClient.getNotifications(5, 0),
           apiClient.getAISuggestions(),
           apiClient.getStats(),
           apiClient.listAISuggestions(12, 0),
         ]);
 
-        if (settled[0].status === 'fulfilled') {
-          setRecentNotifications(settled[0].value.data || []);
-        } else {
-          console.error(settled[0].reason);
-          setRecentNotifications([]);
-        }
+        if (cancelled) return;
 
-        if (settled[1].status === 'fulfilled') {
-          setAiSuggestion(settled[1].value);
+        if (settled[0].status === 'fulfilled') {
+          setAiSuggestion(settled[0].value);
         } else {
           const msg =
-            settled[1].reason instanceof Error
-              ? settled[1].reason.message
+            settled[0].reason instanceof Error
+              ? settled[0].reason.message
               : 'Failed to fetch data';
-          console.error(settled[1].reason);
+          console.error(settled[0].reason);
           if (msg.includes('AI features are disabled')) {
             setAiSuggestion({
               suggestion:
@@ -88,21 +83,33 @@ function AppContent() {
           }
         }
 
-        if (settled[2].status === 'fulfilled') {
-          setHomeStats(settled[2].value);
+        if (settled[1].status === 'fulfilled') {
+          setHomeStats(settled[1].value);
         } else {
-          console.error(settled[2].reason);
+          console.error(settled[1].reason);
           setHomeStats(null);
         }
 
-        if (settled[3].status === 'fulfilled') {
-          setAiInsights(settled[3].value.data ?? []);
+        let insights: AIInsightCard[] = [];
+        if (settled[2].status === 'fulfilled') {
+          insights = settled[2].value.data ?? [];
         } else {
-          setAiInsights([]);
+          console.error('listAISuggestions failed:', settled[2].reason);
+        }
+        if (
+          insights.length === 0 &&
+          settled[0].status === 'fulfilled' &&
+          settled[0].value.insights &&
+          settled[0].value.insights.length > 0
+        ) {
+          insights = settled[0].value.insights;
+        }
+        if (!cancelled) {
+          setAiInsights(insights);
         }
       } catch (error) {
+        if (cancelled) return;
         console.error('Failed to fetch home data:', error);
-        setRecentNotifications([]);
         setHomeStats(null);
         setAiInsights([]);
         setAiSuggestion({
@@ -110,11 +117,16 @@ function AppContent() {
           timestamp: new Date().toISOString(),
         });
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchData();
+    void fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const dismissInsight = async (id: string) => {
@@ -152,38 +164,6 @@ function AppContent() {
     void apiClient.getStats().then(setHomeStats).catch(() => {});
   };
 
-  // Helper function to get notification color based on source
-  const getNotificationColor = (source: string) => {
-    switch (source) {
-      case 'github':
-        return 'bg-caravela-teal';
-      case 'jira':
-        return 'bg-yellow-500';
-      case 'slack':
-        return 'bg-caravela-blue';
-      default:
-        return 'bg-gray-500';
-    }
-  };
-
-  // Helper function to render recent activity content
-  const renderRecentActivity = () => {
-    if (loading) {
-      return <div className="text-xs text-muted-foreground">Loading notifications...</div>;
-    }
-    
-    if (recentNotifications && recentNotifications.length > 0) {
-      return recentNotifications.map((notification) => (
-        <div key={notification.id} className="flex items-center space-x-3 text-xs text-muted-foreground">
-          <div className={`w-2 h-2 rounded-full ${getNotificationColor(notification.source)}`}></div>
-          <span>{notification.content}</span>
-        </div>
-      ));
-    }
-    
-    return <div className="text-xs text-muted-foreground">No recent notifications</div>;
-  };
-
   return (
     <div className="h-screen bg-background flex flex-col">
       {/* Header */}
@@ -191,10 +171,10 @@ function AppContent() {
         <div className="flex items-center space-x-2">
           <img 
             src="/caravela-logo.png" 
-            alt="Caravela AI" 
+            alt="Caravela" 
             className="w-8 h-8 rounded-lg"
           />
-          <span className="font-semibold text-gradient">Caravela AI</span>
+          <span className="font-semibold text-gradient">Caravela</span>
         </div>
         <div className="flex items-center space-x-2">
           {/* Connection Status */}
@@ -318,6 +298,29 @@ function AppContent() {
       <div className="flex-1 overflow-y-auto">
         {activeTab === 'home' && (
           <div className="p-4 space-y-4">
+            <div className="glass border-caravela-teal/30 rounded-lg p-4">
+              <div className="flex items-center space-x-3">
+                <svg viewBox={icons.AI.viewBox} fill="currentColor" className="w-10 h-10 rounded-lg text-caravela-teal shrink-0">
+                  <path d={icons.AI.path} />
+                </svg>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-foreground">Welcome to Caravela</div>
+                  <div className="text-xs text-muted-foreground">Your intelligent workflow automation assistant</div>
+                  {loading ? (
+                    <div className="text-xs text-muted-foreground mt-1">Loading suggestion...</div>
+                  ) : (
+                    <div className={`text-xs mt-1 font-medium ${
+                      aiDisabled ? 'text-orange-500' : 'text-caravela-teal'
+                    }`}>
+                      {aiDisabled
+                        ? 'Suggestions are disabled. Enable them in Settings.'
+                        : aiSuggestion?.suggestion || 'Lets make the world greater together'}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="glass border-caravela-teal/30 rounded-lg p-3 card-hover">
                 <div className="text-lg font-bold text-caravela-teal">
@@ -344,29 +347,64 @@ function AppContent() {
                   <div className="space-y-2">
                     {aiInsights.map((card: AIInsightCard) => {
                       const expanded = insightOpenId === card.id;
+                      const serviceLabels =
+                        card.tags?.filter((t) => t.startsWith('svc:')).map((t) => t.slice(4)) ?? [];
                       return (
                         <div
                           key={card.id}
                           className="glass border border-caravela-teal/25 rounded-lg p-3 text-left"
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <button
-                              type="button"
-                              className="flex-1 text-left min-w-0"
-                              onClick={() =>
-                                setInsightOpenId(expanded ? null : card.id)
-                              }
-                            >
-                              <div className="text-sm font-medium text-foreground">
-                                {card.title}
-                              </div>
-                              {card.severity && (
-                                <span className="inline-block mt-1 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                                  {card.severity}
-                                  {card.category ? ` · ${card.category}` : ''}
-                                </span>
+                            <div className="flex-1 text-left min-w-0">
+                              <button
+                                type="button"
+                                className="w-full text-left"
+                                onClick={() =>
+                                  setInsightOpenId(expanded ? null : card.id)
+                                }
+                              >
+                                <div className="text-sm font-medium text-foreground">
+                                  {card.title}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  {serviceLabels.map((name) => (
+                                    <span
+                                      key={name}
+                                      className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md border border-caravela-teal/45 bg-caravela-teal/15 text-caravela-teal-light"
+                                    >
+                                      {name}
+                                    </span>
+                                  ))}
+                                  {card.severity && (
+                                    <span className="inline-block text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded-md border border-border bg-muted/90 text-foreground/90">
+                                      {card.severity}
+                                      {card.category ? ` · ${card.category}` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                              {card.related_links && card.related_links.length > 0 && (
+                                <ul className="mt-2 space-y-1 pl-0 list-none">
+                                  {card.related_links.map((link, idx) => (
+                                    <li key={`${card.id}-ref-${idx}`} className="text-[11px] leading-snug">
+                                      {link.url ? (
+                                        <a
+                                          href={link.url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-caravela-teal-light hover:underline font-medium"
+                                          onClick={(e) => e.stopPropagation()}
+                                        >
+                                          {link.label}
+                                        </a>
+                                      ) : (
+                                        <span className="text-muted-foreground">{link.label}</span>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
                               )}
-                            </button>
+                            </div>
                             <button
                               type="button"
                               className="text-xs text-muted-foreground hover:text-foreground shrink-0"
@@ -387,44 +425,12 @@ function AppContent() {
                 ) : (
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     No insights yet. Analysis runs shortly after each successful
-                    integration sync (and periodically as a fallback). Ensure Ollama
-                    is running with your chat model and{' '}
-                    <code className="text-[11px] bg-muted px-1 rounded">nomic-embed-text</code>{' '}
-                    for embeddings.
+                    integration sync or every 10 min. Ensure Ollama
+                    is running with your chat model.
                   </p>
                 )}
               </div>
             )}
-
-            <div className="glass border-caravela-teal/30 rounded-lg p-4">
-              <div className="flex items-center space-x-3">
-                <svg viewBox={icons.AI.viewBox} fill="currentColor" className="w-10 h-10 rounded-lg text-caravela-teal">
-                  <path d={icons.AI.path} />
-                </svg>
-                <div className="flex-1">
-                  <div className="text-sm font-medium text-foreground">Welcome to Caravela AI</div>
-                  <div className="text-xs text-muted-foreground">Your intelligent workflow automation assistant</div>
-                  {loading ? (
-                    <div className="text-xs text-muted-foreground mt-1">Loading suggestion...</div>
-                  ) : (
-                    <div className={`text-xs mt-1 font-medium ${
-                      aiSuggestion?.suggestion?.includes('AI features are disabled') 
-                        ? 'text-orange-500' 
-                        : 'text-caravela-teal'
-                    }`}>
-                      {aiSuggestion?.suggestion || "Lets make the world greater together"}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Recent Activity</div>
-              <div className="space-y-2">
-                {renderRecentActivity()}
-              </div>
-            </div>
           </div>
         )}
 

@@ -8,7 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
+	"runtime"
+	"strings"
 	"time"
 )
 
@@ -58,12 +62,56 @@ func (h *AIHandler) embeddingModel() string {
 	return "nomic-embed-text"
 }
 
+// ollamaNameMatches reports whether an installed model id is the same logical model as configured (e.g. foo vs foo:latest).
+func ollamaNameMatches(configured, installedID string) bool {
+	a := strings.TrimSpace(strings.ToLower(configured))
+	b := strings.TrimSpace(strings.ToLower(installedID))
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	return strings.HasPrefix(b, a+":") || strings.HasPrefix(a, b+":")
+}
+
+func (h *AIHandler) ollamaModelIsProtected(installedID string) bool {
+	cfg := h.aiRouter.GetConfig()
+	if cfg != nil && ollamaNameMatches(cfg.LocalModel, installedID) {
+		return true
+	}
+	return ollamaNameMatches(h.embeddingModel(), installedID)
+}
+
+func embedModelUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "not found") && strings.Contains(strings.ToLower(s), "model")
+}
+
+func (h *AIHandler) fallbackEmbedModel() string {
+	if cfg := h.aiRouter.GetConfig(); cfg != nil && cfg.LocalModel != "" {
+		return cfg.LocalModel
+	}
+	return ""
+}
+
 // Embed returns an embedding vector for RAG (Ollama /api/embed).
 func (h *AIHandler) Embed(ctx context.Context, text string) ([]float32, error) {
 	if h.ollamaLocal == nil {
 		return nil, fmt.Errorf("ollama provider not configured")
 	}
-	return h.ollamaLocal.Embed(ctx, h.embeddingModel(), text)
+	primary := h.embeddingModel()
+	vec, err := h.ollamaLocal.Embed(ctx, primary, text)
+	if err != nil && embedModelUnavailable(err) {
+		if fb := h.fallbackEmbedModel(); fb != "" && fb != primary {
+			log.Printf("rag: embed model %q missing; trying chat model %q (run: ollama pull %s for best RAG)", primary, fb, primary)
+			return h.ollamaLocal.Embed(ctx, fb, text)
+		}
+	}
+	return vec, err
 }
 
 // EmbedMany embeds multiple texts in one call when supported by Ollama.
@@ -71,7 +119,21 @@ func (h *AIHandler) EmbedMany(ctx context.Context, texts []string) ([][]float32,
 	if h.ollamaLocal == nil {
 		return nil, fmt.Errorf("ollama provider not configured")
 	}
-	return h.ollamaLocal.EmbedMany(ctx, h.embeddingModel(), texts)
+	primary := h.embeddingModel()
+	out, err := h.ollamaLocal.EmbedMany(ctx, primary, texts)
+	if err == nil && len(out) == len(texts) {
+		return out, nil
+	}
+	if err != nil && embedModelUnavailable(err) {
+		if fb := h.fallbackEmbedModel(); fb != "" && fb != primary {
+			log.Printf("rag: embed batch %q missing; trying chat model %q", primary, fb)
+			return h.ollamaLocal.EmbedMany(ctx, fb, texts)
+		}
+	}
+	if err != nil {
+		return out, err
+	}
+	return out, fmt.Errorf("embeddings count mismatch: got %d want %d", len(out), len(texts))
 }
 
 // checkAIEnabled checks if AI features are enabled
@@ -197,6 +259,29 @@ func (h *AIHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, resp)
 }
 
+// CompleteInternal runs a chat completion when AI is enabled (workflows and other in-process callers).
+func (h *AIHandler) CompleteInternal(ctx context.Context, req *ai.CompletionRequest) (*ai.CompletionResponse, error) {
+	settings, err := h.dataStore.GetAISettings()
+	if err != nil {
+		return nil, fmt.Errorf("ai settings: %w", err)
+	}
+	if settings == nil || !settings.AllowAI {
+		return nil, fmt.Errorf("AI features are disabled")
+	}
+	if req.Model == "" {
+		if c := h.aiRouter.GetConfig(); c != nil && c.LocalModel != "" {
+			req.Model = c.LocalModel
+		}
+	}
+	if req.Temperature == 0 {
+		req.Temperature = 0.25
+	}
+	if req.MaxTokens == 0 {
+		req.MaxTokens = 2000
+	}
+	return h.aiRouter.Complete(ctx, req)
+}
+
 // GetModels handles GET /api/v1/ai/models
 // @Summary Get available AI models
 // @Description Get list of available AI models from all providers
@@ -216,10 +301,156 @@ func (h *AIHandler) GetModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	localModel := ""
+	embeddingModel := h.embeddingModel()
+	if c := h.aiRouter.GetConfig(); c != nil {
+		localModel = c.LocalModel
+	}
+
+	loadedIDs := []string{}
+	if h.ollamaLocal != nil {
+		if running, err := h.ollamaLocal.ListRunningModels(ctx); err == nil {
+			for _, rm := range running {
+				id := rm.Model
+				if id == "" {
+					id = rm.Name
+				}
+				if id != "" {
+					loadedIDs = append(loadedIDs, id)
+				}
+			}
+		}
+	}
+
 	respondJSON(w, http.StatusOK, map[string]interface{}{
-		"models": models,
-		"count":  len(models),
+		"models":             models,
+		"count":              len(models),
+		"local_model":        localModel,
+		"embedding_model":    embeddingModel,
+		"loaded_model_ids":   loadedIDs,
 	})
+}
+
+// defaultRecommendedPullTags matches Makefile OLLAMA_MODELS (chat + embed).
+var defaultRecommendedPullTags = []string{
+	"llama3.2:3b",
+	"phi3.5:3.8b",
+	"gemma2:2b",
+	"nomic-embed-text",
+}
+
+func recommendedPullTagsFromEnv() []string {
+	raw := os.Getenv("CARAVELA_OLLAMA_PULL_SUGGESTIONS")
+	if raw == "" {
+		return defaultRecommendedPullTags
+	}
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return defaultRecommendedPullTags
+	}
+	return out
+}
+
+// GetRecommendedPulls handles GET /api/v1/ai/models/recommended-pulls
+// @Summary Suggested Ollama model tags for pull UI
+// @Description Returns tags users can pull; override with CARAVELA_OLLAMA_PULL_SUGGESTIONS (comma-separated)
+// @Tags AI
+// @Produce json
+// @Success 200 {object} map[string]interface{}
+// @Router /api/v1/ai/models/recommended-pulls [get]
+func (h *AIHandler) GetRecommendedPulls(w http.ResponseWriter, r *http.Request) {
+	tags := recommendedPullTagsFromEnv()
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"tags": tags,
+	})
+}
+
+// AppMemoryStats is Go runtime memory for the Caravela backend process.
+type AppMemoryStats struct {
+	HeapAllocBytes uint64 `json:"heap_alloc_bytes"`
+	HeapSysBytes   uint64 `json:"heap_sys_bytes"`
+	SysBytes       uint64 `json:"sys_bytes"`
+}
+
+// OllamaResourceStats aggregates disk usage of installed models and RAM usage of loaded models.
+type OllamaResourceStats struct {
+	ModelsListError        string `json:"models_list_error,omitempty"`
+	ModelsOnDiskBytesTotal int64  `json:"models_on_disk_bytes_total"`
+	OllamaModelCount       int    `json:"ollama_model_count"`
+
+	RunningQueryError      string `json:"running_query_error,omitempty"`
+	LoadedMemoryBytesTotal int64  `json:"loaded_memory_bytes_total"`
+	LoadedModels           []providers.OllamaRunningModel `json:"loaded_models"`
+}
+
+// AIResourceStatsResponse is returned by GET /api/v1/ai/resources.
+type AIResourceStatsResponse struct {
+	App    AppMemoryStats      `json:"app"`
+	Ollama OllamaResourceStats `json:"ollama"`
+}
+
+// GetResourceStats handles GET /api/v1/ai/resources
+// @Summary App and Ollama resource usage (memory / disk)
+// @Tags AI
+// @Produce json
+// @Success 200 {object} AIResourceStatsResponse
+// @Router /api/v1/ai/resources [get]
+func (h *AIHandler) GetResourceStats(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+
+	out := AIResourceStatsResponse{
+		App: AppMemoryStats{
+			HeapAllocBytes: ms.HeapAlloc,
+			HeapSysBytes:   ms.HeapSys,
+			SysBytes:       ms.Sys,
+		},
+	}
+
+	models, err := h.aiRouter.GetAvailableModels(ctx)
+	if err != nil {
+		out.Ollama.ModelsListError = err.Error()
+	} else {
+		for _, m := range models {
+			if m.Provider != "ollama" {
+				continue
+			}
+			out.Ollama.ModelsOnDiskBytesTotal += m.Size
+			out.Ollama.OllamaModelCount++
+		}
+	}
+
+	if h.ollamaLocal == nil {
+		respondJSON(w, http.StatusOK, out)
+		return
+	}
+
+	loaded, err := h.ollamaLocal.ListRunningModels(ctx)
+	if err != nil {
+		out.Ollama.RunningQueryError = err.Error()
+		respondJSON(w, http.StatusOK, out)
+		return
+	}
+
+	out.Ollama.LoadedModels = loaded
+	for _, lm := range loaded {
+		n := lm.Size
+		if lm.SizeVRAM > n {
+			n = lm.SizeVRAM
+		}
+		out.Ollama.LoadedMemoryBytesTotal += n
+	}
+
+	respondJSON(w, http.StatusOK, out)
 }
 
 // HealthCheck handles GET /api/v1/ai/health
@@ -288,6 +519,51 @@ func (h *AIHandler) PullModel(w http.ResponseWriter, r *http.Request) {
 		"model":     req.Model,
 		"status":    "downloaded",
 		"timestamp": time.Now().Format(time.RFC3339),
+	})
+}
+
+// DeleteAIModel handles POST /api/v1/ai/models/delete
+// @Summary Remove an installed Ollama model from disk
+// @Description Cannot delete the configured chat or embedding model
+// @Tags AI
+// @Accept json
+// @Produce json
+// @Param request body PullModelRequest true "Same shape: { \"model\": \"name:tag\" }"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} ErrorResponse
+// @Failure 409 {object} ErrorResponse
+// @Router /api/v1/ai/models/delete [post]
+func (h *AIHandler) DeleteAIModel(w http.ResponseWriter, r *http.Request) {
+	var req PullModelRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if req.Model == "" {
+		respondError(w, http.StatusBadRequest, "Model name is required")
+		return
+	}
+	if h.ollamaModelIsProtected(req.Model) {
+		respondError(w, http.StatusConflict, "Cannot delete the configured chat or embedding model. Change AI settings first.")
+		return
+	}
+	if h.ollamaLocal == nil {
+		respondError(w, http.StatusInternalServerError, "Ollama not configured")
+		return
+	}
+	log.Printf("ai: delete model start model=%q", req.Model)
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	if err := h.ollamaLocal.DeleteModel(ctx, req.Model); err != nil {
+		log.Printf("ai: delete model failed model=%q: %v", req.Model, err)
+		respondError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to delete model: %v", err))
+		return
+	}
+	log.Printf("ai: delete model ok model=%q", req.Model)
+	respondJSON(w, http.StatusOK, map[string]interface{}{
+		"model":   req.Model,
+		"status":  "deleted",
+		"deleted": true,
 	})
 }
 

@@ -112,6 +112,44 @@ If you prefer to run everything in one command:
 make start  # Starts API server, Tauri app, and Ollama
 ```
 
+## Local AI & RAG insights (“Relevant AI insights”)
+
+The home screen can show **Relevant AI insights** after integration data is indexed and analyzed. This uses a local **Ollama** instance: a **chat model** for generation and an **embedding model** for retrieval.
+
+### One-time setup
+
+```bash
+# Install Ollama (macOS/Linux), start it, and pull all bundled models (see table below)
+make setup-ai
+```
+
+This runs `make ollama-install` and `make ollama-start`. The Makefile variable **`OLLAMA_MODELS`** lists everything that gets pulled if missing:
+
+| Model | Role |
+|--------|------|
+| `llama3.2:3b` | Default chat / completions (also used as an embedding fallback if the embed model is missing) |
+| `phi3.5:3.8b` | Optional chat alternative (matches **Settings → Download AI model** in the UI) |
+| `gemma2:2b` | Optional smaller/faster chat alternative (same UI picker) |
+| `nomic-embed-text` | **RAG embeddings** — required for quality “Relevant AI insights” / vector search |
+
+To pull one model manually:
+
+```bash
+ollama pull nomic-embed-text
+```
+
+Override names in AI settings / config if you use different Ollama models (`embeddingModel`, `localModel`). To change what `make ollama-start` installs, edit **`OLLAMA_MODELS`** in the `Makefile` (keep it aligned with `docs/AI_INTEGRATION.md` and `EnhancedAISettings.tsx`).
+
+### App settings
+
+1. **Enable AI** in the app settings (otherwise the API returns 403 for AI endpoints).
+2. Run an **integration sync** (scheduled fetch or manual). After a successful fetch, analysis is **scheduled automatically** (short debounce so SQLite can finish writing). A **periodic** run also acts as a fallback.
+
+### Troubleshooting
+
+- **`model "nomic-embed-text" not found`** — Run `make ollama-start` again or `ollama pull nomic-embed-text`. The app may fall back to your chat model for embeddings only if Ollama supports `/api/embed` for that model; dedicated embedding models are recommended.
+- **`database is locked`** — The app opens SQLite with WAL mode and a busy timeout to reduce contention between sync and RAG. Restart the API after upgrading if you still see locks under heavy load.
+
 ## Usage with Real Data
 
 To use real integrations instead of fake data:
@@ -176,6 +214,8 @@ To use real integrations instead of fake data:
 | Command | Description |
 |---------|-------------|
 | `make deps` | Install dependencies and setup Git hooks |
+| `make setup-env` | Create `.env` files from `.env.example` (if missing) |
+| `make setup-ai` | Install/start Ollama and pull chat + embedding models for RAG insights |
 | `make build` | Build the application (Go binary + Tauri) |
 | `make help` | Show all available make targets |
 
@@ -229,7 +269,7 @@ See [docs/API.md](docs/API.md) for complete API documentation.
 
 ## Documentation
 
-- 📘 [Quick Start Guide](docs/QUICKSTART.md) - Detailed setup instructions
+- 📘 [Quick Start Guide](docs/QUICKSTART.md) - Detailed setup instructions (see also **Local AI & RAG insights** above)
 - 📗 [Usage Guide](docs/USAGE.md) - Complete CLI reference
 - 📙 [API Documentation](docs/API.md) - REST API endpoints
 - 📕 [Database Schema](docs/DATABASE.md) - Database structure

@@ -13,6 +13,19 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
+// sqliteConnectionString adds busy_timeout and WAL so RAG ingest can run soon after
+// integration fetches without immediate "database is locked" errors.
+func sqliteConnectionString(path string) string {
+	if path == "" {
+		return path
+	}
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return path + sep + "_busy_timeout=10000&_journal_mode=WAL&_foreign_keys=ON"
+}
+
 // SQLiteStore implements the DataStore interface using SQLite
 type SQLiteStore struct {
 	db        *sql.DB
@@ -22,7 +35,7 @@ type SQLiteStore struct {
 
 // NewSQLiteStore creates a new SQLite data store
 func NewSQLiteStore(dbPath string, masterPassword string) (*SQLiteStore, error) {
-	db, err := sql.Open("sqlite3", dbPath)
+	db, err := sql.Open("sqlite3", sqliteConnectionString(dbPath))
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -427,7 +440,7 @@ func (s *SQLiteStore) DeleteCredential(id int64) error {
 
 // OpenDB opens a database connection without encryption (for read-only API access)
 func OpenDB(dbPath string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite3", dbPath)
+	db, err := sql.Open("sqlite3", sqliteConnectionString(dbPath))
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}

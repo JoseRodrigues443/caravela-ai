@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -19,14 +20,19 @@ type OllamaProvider struct {
 	defaultModel string
 }
 
+// OllamaModelOptions maps to Ollama's "options" object (see /api/chat).
+type OllamaModelOptions struct {
+	NumPredict int `json:"num_predict,omitempty"`
+}
+
 // OllamaCompletionRequest represents the request format for Ollama API
 type OllamaCompletionRequest struct {
-	Model       string       `json:"model"`
-	Messages    []ai.Message `json:"messages"`
-	Temperature float64      `json:"temperature,omitempty"`
-	MaxTokens   int          `json:"max_tokens,omitempty"`
-	Stream      bool         `json:"stream,omitempty"`
-	Format      string       `json:"format,omitempty"`
+	Model       string              `json:"model"`
+	Messages    []ai.Message        `json:"messages"`
+	Temperature float64             `json:"temperature,omitempty"`
+	Stream      bool                `json:"stream"` // required: Ollama defaults stream=true if omitted; false must be sent explicitly
+	Format      string              `json:"format,omitempty"`
+	Options     *OllamaModelOptions `json:"options,omitempty"`
 }
 
 // OllamaCompletionResponse represents the response format from Ollama API
@@ -35,7 +41,10 @@ type OllamaCompletionResponse struct {
 	Message struct {
 		Content string `json:"content"`
 	} `json:"message"`
-	Usage struct {
+	// Token counts are top-level in Ollama chat responses (not OpenAI-style "usage").
+	PromptEvalCount int `json:"prompt_eval_count"`
+	EvalCount       int `json:"eval_count"`
+	Usage           struct {
 		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
 		TotalTokens      int `json:"total_tokens"`
@@ -52,6 +61,24 @@ type OllamaModel struct {
 // OllamaModelsResponse represents the response from Ollama models endpoint
 type OllamaModelsResponse struct {
 	Models []OllamaModel `json:"models"`
+}
+
+// OllamaRunningModel is a model currently loaded in memory (GET /api/ps).
+type OllamaRunningModel struct {
+	Name     string `json:"name"`
+	Model    string `json:"model"`
+	Size     int64  `json:"size"`      // footprint reported by Ollama for this loaded instance
+	SizeVRAM int64  `json:"size_vram"` // GPU memory when applicable
+}
+
+// OllamaPsResponse is the response from Ollama GET /api/ps.
+type OllamaPsResponse struct {
+	Models []struct {
+		Name     string `json:"name"`
+		Model    string `json:"model"`
+		Size     int64  `json:"size"`
+		SizeVRAM int64  `json:"size_vram"`
+	} `json:"models"`
 }
 
 // NewOllamaProvider creates a new Ollama provider
@@ -87,9 +114,11 @@ func (o *OllamaProvider) Complete(ctx context.Context, req *ai.CompletionRequest
 		Model:       model,
 		Messages:    req.Messages,
 		Temperature: req.Temperature,
-		MaxTokens:   req.MaxTokens,
 		Stream:      false,
 		Format:      req.Format,
+	}
+	if req.MaxTokens > 0 {
+		ollamaReq.Options = &OllamaModelOptions{NumPredict: req.MaxTokens}
 	}
 
 	// Marshal request
@@ -127,15 +156,26 @@ func (o *OllamaProvider) Complete(ctx context.Context, req *ai.CompletionRequest
 
 	latency := time.Since(start)
 
+	promptTok := ollamaResp.Usage.PromptTokens
+	compTok := ollamaResp.Usage.CompletionTokens
+	totalTok := ollamaResp.Usage.TotalTokens
+	if promptTok == 0 && compTok == 0 && (ollamaResp.PromptEvalCount > 0 || ollamaResp.EvalCount > 0) {
+		promptTok = ollamaResp.PromptEvalCount
+		compTok = ollamaResp.EvalCount
+	}
+	if totalTok == 0 && (promptTok > 0 || compTok > 0) {
+		totalTok = promptTok + compTok
+	}
+
 	// Convert to our format
 	return &ai.CompletionResponse{
 		ID:      fmt.Sprintf("ollama-%d", time.Now().UnixNano()),
 		Model:   ollamaResp.Model,
 		Content: ollamaResp.Message.Content,
 		Usage: ai.TokenUsage{
-			PromptTokens:     ollamaResp.Usage.PromptTokens,
-			CompletionTokens: ollamaResp.Usage.CompletionTokens,
-			TotalTokens:      ollamaResp.Usage.TotalTokens,
+			PromptTokens:     promptTok,
+			CompletionTokens: compTok,
+			TotalTokens:      totalTok,
 		},
 		Latency: latency,
 	}, nil
@@ -159,9 +199,11 @@ func (o *OllamaProvider) StreamComplete(ctx context.Context, req *ai.CompletionR
 			Model:       model,
 			Messages:    req.Messages,
 			Temperature: req.Temperature,
-			MaxTokens:   req.MaxTokens,
 			Stream:      true,
 			Format:      req.Format,
+		}
+		if req.MaxTokens > 0 {
+			ollamaReq.Options = &OllamaModelOptions{NumPredict: req.MaxTokens}
 		}
 
 		// Marshal request
@@ -265,6 +307,45 @@ func (o *OllamaProvider) GetAvailableModels(ctx context.Context) ([]ai.Model, er
 	}
 
 	return models, nil
+}
+
+// ListRunningModels returns models currently loaded in memory (Ollama GET /api/ps).
+func (o *OllamaProvider) ListRunningModels(ctx context.Context) ([]OllamaRunningModel, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, "GET", o.baseURL+"/api/ps", nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	resp, err := o.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("ollama ps request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		// Older Ollama builds without /api/ps — treat as nothing loaded.
+		return []OllamaRunningModel{}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("ollama ps error %d: %s", resp.StatusCode, string(body))
+	}
+
+	var ps OllamaPsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&ps); err != nil {
+		return nil, fmt.Errorf("failed to decode ps response: %w", err)
+	}
+
+	out := make([]OllamaRunningModel, 0, len(ps.Models))
+	for _, m := range ps.Models {
+		out = append(out, OllamaRunningModel{
+			Name:     m.Name,
+			Model:    m.Model,
+			Size:     m.Size,
+			SizeVRAM: m.SizeVRAM,
+		})
+	}
+	return out, nil
 }
 
 // HealthCheck checks if Ollama is running and accessible
@@ -441,5 +522,39 @@ func (o *OllamaProvider) PullModel(ctx context.Context, model string) error {
 		return fmt.Errorf("ollama pull error %d: %s", resp.StatusCode, string(body))
 	}
 
+	return nil
+}
+
+// DeleteModel removes a model from disk (Ollama DELETE /api/delete; see ollama docs).
+func (o *OllamaProvider) DeleteModel(ctx context.Context, model string) error {
+	if model == "" {
+		return fmt.Errorf("model name is required")
+	}
+	reqBody, err := json.Marshal(map[string]string{"model": model})
+	if err != nil {
+		return fmt.Errorf("failed to marshal delete request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodDelete, o.baseURL+"/api/delete", bytes.NewBuffer(reqBody))
+	if err != nil {
+		return fmt.Errorf("failed to create request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	log.Printf("ollama: delete request DELETE %s/api/delete model=%q", o.baseURL, model)
+	resp, err := o.httpClient.Do(httpReq)
+	if err != nil {
+		log.Printf("ollama: delete transport error model=%q: %v", model, err)
+		return fmt.Errorf("delete request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		bodyStr := string(body)
+		if len(bodyStr) > 512 {
+			bodyStr = bodyStr[:512] + "..."
+		}
+		log.Printf("ollama: delete bad response model=%q status=%d body=%q", model, resp.StatusCode, bodyStr)
+		return fmt.Errorf("ollama delete error %d: %s", resp.StatusCode, string(body))
+	}
+	log.Printf("ollama: delete ok model=%q", model)
 	return nil
 }

@@ -11,6 +11,31 @@ export interface PaginatedResponse<T> {
   total?: number;
 }
 
+/** GET /api/v1/ai/resources — Ollama running model row */
+export interface OllamaRunningModelRow {
+  name: string;
+  model: string;
+  size: number;
+  size_vram?: number;
+}
+
+/** GET /api/v1/ai/resources */
+export interface AIResourceStats {
+  app: {
+    heap_alloc_bytes: number;
+    heap_sys_bytes: number;
+    sys_bytes: number;
+  };
+  ollama: {
+    models_list_error?: string;
+    models_on_disk_bytes_total: number;
+    ollama_model_count: number;
+    running_query_error?: string;
+    loaded_memory_bytes_total: number;
+    loaded_models: OllamaRunningModelRow[];
+  };
+}
+
 export interface GenericUser {
   id: string;
   username: string;
@@ -178,6 +203,8 @@ export interface AIInsightCard {
   category?: string;
   evidence_chunk_ids?: number[];
   entity_refs?: { table: string; id: string }[];
+  /** Resolved PR/MR/issue links (server-side, not stored). */
+  related_links?: { label: string; url?: string; kind?: string }[];
   state: string;
   tags?: string[];
   pinned_until?: string | null;
@@ -551,8 +578,29 @@ class APIClient {
     });
   }
 
-  async getAIModels(): Promise<{ models: any[] }> {
+  async getAIModels(): Promise<{
+    models: any[];
+    count?: number;
+    local_model?: string;
+    embedding_model?: string;
+    loaded_model_ids?: string[];
+  }> {
     return this.request('/api/v1/ai/models');
+  }
+
+  async deleteAIModel(model: string): Promise<void> {
+    await this.request('/api/v1/ai/models/delete', {
+      method: 'POST',
+      body: JSON.stringify({ model }),
+    });
+  }
+
+  async getRecommendedPullTags(): Promise<{ tags: string[] }> {
+    return this.request('/api/v1/ai/models/recommended-pulls');
+  }
+
+  async getAIResources(): Promise<AIResourceStats> {
+    return this.request('/api/v1/ai/resources');
   }
 
   async pullAIModel(model: string): Promise<void> {

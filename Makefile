@@ -1,4 +1,4 @@
-.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri ollama-install ollama-start ollama-stop ollama-health fetch fetch-dry register-fake-services setup-env
+.PHONY: all build run test clean lint deps dev-tools dev dev-quick fmt setup setup-ai demo db-view db-query submodule-init submodule-update serve tauri-dev start stop test-api swagger build-go build-tauri ollama-install ollama-start ollama-stop ollama-health fetch fetch-dry register-fake-services setup-env
 
 # Default target
 all: deps build
@@ -12,8 +12,11 @@ GO      := go
 GOFLAGS :=
 BINARY  := caravela-ai
 
-# Ollama settings
-DEFAULT_OLLAMA_MODEL := llama3.2:3b
+# Ollama settings (keep in sync with docs/AI_INTEGRATION.md and EnhancedAISettings.tsx)
+DEFAULT_OLLAMA_MODEL       := llama3.2:3b
+DEFAULT_OLLAMA_EMBED_MODEL := nomic-embed-text
+# All models the app may reference: default chat, UI download options, RAG embeddings
+OLLAMA_MODELS              := $(DEFAULT_OLLAMA_MODEL) phi3.5:3.8b gemma2:2b $(DEFAULT_OLLAMA_EMBED_MODEL)
 
 # Build configurations
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -90,6 +93,14 @@ setup-env:
 		echo "src/ui/.env already exists — left unchanged"; \
 	fi
 
+# Install Ollama (if needed), start it, and pull chat + embedding models for local AI / RAG insights
+setup-ai: ollama-install ollama-start
+	@echo ""
+	@echo "✅ Local AI setup complete."
+	@echo "   Pulled / verified models: $(OLLAMA_MODELS)"
+	@echo "   Default chat: $(DEFAULT_OLLAMA_MODEL)  |  RAG embeddings: $(DEFAULT_OLLAMA_EMBED_MODEL)"
+	@echo "   Enable AI in the app settings, then sync integrations."
+
 # Install developer tools
 dev-tools: ollama-install
 	# Install golangci-lint if not already installed
@@ -156,16 +167,22 @@ ollama-start:
 		echo "✅ Ollama server is already running"; \
 	fi
 	@echo ""
-	@echo "🔍 Checking for required model: $(DEFAULT_OLLAMA_MODEL)"
+	@echo "📥 Ensuring Ollama models (chat alternatives + RAG embedding)..."
 	@if command -v ollama >/dev/null 2>&1; then \
-		if ! ollama list | grep -q "$(DEFAULT_OLLAMA_MODEL)"; then \
-			echo "📥 Model $(DEFAULT_OLLAMA_MODEL) not found. Pulling model..."; \
-			echo "⏳ This may take a few minutes (downloading ~2GB)..."; \
-			ollama pull $(DEFAULT_OLLAMA_MODEL); \
-			echo "✅ Model $(DEFAULT_OLLAMA_MODEL) is now available"; \
-		else \
-			echo "✅ Model $(DEFAULT_OLLAMA_MODEL) is already available"; \
-		fi; \
+		for m in $(OLLAMA_MODELS); do \
+			echo ""; \
+			echo "🔍 $$m"; \
+			if ollama list 2>/dev/null | tail -n +2 | awk '{print $$1}' | grep -Fxq "$$m"; then \
+				echo "   ✅ already available"; \
+			else \
+				echo "   ⏳ Pulling (first run may take several minutes)..."; \
+				ollama pull "$$m" || exit 1; \
+				echo "   ✅ done"; \
+			fi; \
+		done; \
+	else \
+		echo "❌ ollama not in PATH"; \
+		exit 1; \
 	fi
 
 # Stop Ollama server
@@ -183,7 +200,7 @@ ollama-health:
 			echo "📋 Available models:"; \
 			ollama list || echo "No models installed"; \
 			echo ""; \
-			echo "💡 To install the default model, run: ollama pull $(DEFAULT_OLLAMA_MODEL)"; \
+			echo "💡 Missing models? Run: make ollama-start   (pulls: $(OLLAMA_MODELS))"; \
 		else \
 			echo "❌ Ollama server is not responding"; \
 			echo "💡 Start it with: make ollama-start"; \
@@ -413,6 +430,7 @@ help:
 	@echo "  dev             Start dev environment (Backend hot reload + Vite frontend + Ollama)"
 	@echo "  dev-quick       Start dev environment (quick mode, no tool installations + Ollama)"
 	@echo "  setup-env       Create .env and src/ui/.env from .env.example (skip if they exist)"
+	@echo "  setup-ai        Install/start Ollama and pull chat + embedding models (RAG insights)"
 	@echo "  deps            Install dependencies"
 	@echo "  setup           Setup development environment (including Git hooks)"
 	@echo "  fmt             Format code"
@@ -432,8 +450,9 @@ help:
 	@echo "  fetch-dry       Fetch fresh fake data for testing"
 	@echo ""
 	@echo "AI (Ollama):"
+	@echo "  setup-ai        Full local AI setup: ollama-install + ollama-start (pulls: $(OLLAMA_MODELS))"
 	@echo "  ollama-install  Install Ollama if not already installed"
-	@echo "  ollama-start    Start Ollama server"
+	@echo "  ollama-start    Start Ollama and ensure chat + embedding models exist"
 	@echo "  ollama-stop     Stop Ollama server"
 	@echo "  ollama-health   Check Ollama health and list available models"
 	@echo ""

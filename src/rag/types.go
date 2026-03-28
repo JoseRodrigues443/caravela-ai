@@ -8,6 +8,13 @@ type EntityRef struct {
 	ID    string `json:"id"`
 }
 
+// RelatedLink is resolved at read time for the UI (not stored in ai_suggestions).
+type RelatedLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url,omitempty"`
+	Kind  string `json:"kind,omitempty"` // pull_request, issue, message, ...
+}
+
 // Suggestion is a persisted AI insight (maps to ai_suggestions).
 type Suggestion struct {
 	ID                 string            `json:"id"`
@@ -17,6 +24,7 @@ type Suggestion struct {
 	Category           string            `json:"category,omitempty"`
 	EvidenceChunkIDs   []int64           `json:"evidence_chunk_ids,omitempty"`
 	EntityRefs         []EntityRef       `json:"entity_refs,omitempty"`
+	RelatedLinks       []RelatedLink     `json:"related_links,omitempty"`
 	State              string            `json:"state"`
 	Tags               []string          `json:"tags,omitempty"`
 	PinnedUntil        *time.Time        `json:"pinned_until,omitempty"`

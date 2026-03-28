@@ -702,9 +702,7 @@ func (h *Handler) ListAISuggestionsV1(w http.ResponseWriter, r *http.Request) {
 
 // PatchAISuggestionV1 handles PATCH /api/v1/ai/suggestions/{id}
 func (h *Handler) PatchAISuggestionV1(w http.ResponseWriter, r *http.Request) {
-	if !h.aiHandler.checkAIEnabled(w, r) {
-		return
-	}
+	// Dismiss/update does not invoke models; do not gate on allow_ai (dismiss must work even if AI is off).
 	if h.rag == nil {
 		respondError(w, http.StatusServiceUnavailable, "Insight service unavailable")
 		return

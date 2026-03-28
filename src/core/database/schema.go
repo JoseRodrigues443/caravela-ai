@@ -94,7 +94,34 @@ func InitializeSchema(db *sql.DB) error {
 		return fmt.Errorf("failed to create RAG tables: %w", err)
 	}
 
+	if err := createAgentWorkflowsTable(db); err != nil {
+		return fmt.Errorf("failed to create agent_workflows table: %w", err)
+	}
+
 	return nil
+}
+
+func createAgentWorkflowsTable(db *sql.DB) error {
+	_, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS agent_workflows (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		description TEXT,
+		enabled INTEGER NOT NULL DEFAULT 1,
+		source_service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+		target_service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+		trigger TEXT NOT NULL DEFAULT 'manual',
+		run_interval TEXT NOT NULL DEFAULT '1h',
+		system_prompt TEXT NOT NULL DEFAULT '',
+		user_prompt_template TEXT NOT NULL DEFAULT '',
+		allowed_service_ids TEXT,
+		last_run_at TIMESTAMP,
+		last_run_status TEXT,
+		last_run_error TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	)`)
+	return err
 }
 
 func createRAGTables(db *sql.DB) error {

@@ -106,18 +106,39 @@ func listActiveSuggestions(db *sql.DB, limit, offset int) ([]Suggestion, error) 
 	if limit <= 0 {
 		limit = 50
 	}
+	// Fetch extra rows so duplicate titles (legacy rows) still fill the page after deduplication.
+	fetchN := limit*4 + offset + 32
+	if fetchN > 400 {
+		fetchN = 400
+	}
 	rows, err := db.Query(`
 		SELECT id, title, summary, severity, category, evidence_chunk_ids, entity_refs, state, tags, pinned_until, dedup_key, created_at, updated_at
 		FROM ai_suggestions
 		WHERE state = 'active'
 		ORDER BY updated_at DESC
-		LIMIT ? OFFSET ?
-	`, limit, offset)
+		LIMIT ?
+	`, fetchN)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanSuggestions(rows)
+	list, err := scanSuggestions(rows)
+	if err != nil {
+		return nil, err
+	}
+	list = dedupeSuggestionsByTitle(list)
+	if offset >= len(list) {
+		return []Suggestion{}, nil
+	}
+	end := offset + limit
+	if end > len(list) {
+		end = len(list)
+	}
+	list = list[offset:end]
+	for i := range list {
+		enrichSuggestionLinks(db, &list[i])
+	}
+	return list, nil
 }
 
 func getSuggestionByID(db *sql.DB, id string) (*Suggestion, error) {
@@ -240,10 +261,25 @@ func persistSuggestion(db *sql.DB, s *Suggestion) error {
 	now := time.Now().UTC()
 
 	if s.DedupKey != "" {
-		var existingID string
-		err := db.QueryRow(`SELECT id FROM ai_suggestions WHERE dedup_key = ?`, s.DedupKey).Scan(&existingID)
+		var existingID, existingState string
+		var existingTags sql.NullString
+		err := db.QueryRow(`SELECT id, state, tags FROM ai_suggestions WHERE dedup_key = ?`, s.DedupKey).Scan(&existingID, &existingState, &existingTags)
 		if err == nil && existingID != "" {
+			if existingState == "dismissed" {
+				// User dismissed this insight; a later RAG run must not resurrect it.
+				return nil
+			}
 			s.ID = existingID
+			mergedTags := s.Tags
+			if existingTags.Valid && existingTags.String != "" {
+				var old []string
+				_ = json.Unmarshal([]byte(existingTags.String), &old)
+				mergedTags = append(stripOldServiceTags(old), s.Tags...)
+			}
+			tagJSON, err = json.Marshal(mergedTags)
+			if err != nil {
+				return err
+			}
 			_, err = db.Exec(`
 				UPDATE ai_suggestions SET title=?, summary=?, severity=?, category=?, evidence_chunk_ids=?, entity_refs=?, state=?, tags=?, pinned_until=?, updated_at=?
 				WHERE id = ?

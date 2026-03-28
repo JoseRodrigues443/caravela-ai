@@ -747,16 +747,20 @@ func (r *Repository) GetStats() (map[string]interface{}, error) {
 	}
 	stats["active_integrations"] = activeIntegrations
 
-	// Enabled scheduled syncs (integration_settings + active service) — home “Active Workflows” card
+	// Enabled agent workflows (user-defined AI + action automation)
 	var activeWorkflows int
-	if err := r.db.QueryRow(`
-		SELECT COUNT(*) FROM integration_settings iset
-		INNER JOIN services s ON iset.service_id = s.id
-		WHERE iset.enabled = TRUE AND s.active = TRUE
-	`).Scan(&activeWorkflows); err != nil {
-		return nil, fmt.Errorf("failed to count enabled integration schedules: %w", err)
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM agent_workflows WHERE enabled = 1`).Scan(&activeWorkflows); err != nil {
+		// Table may be missing on very old DBs before migration; fall back to integration sync count
+		var syncCount int
+		_ = r.db.QueryRow(`
+			SELECT COUNT(*) FROM integration_settings iset
+			INNER JOIN services s ON iset.service_id = s.id
+			WHERE iset.enabled = TRUE AND s.active = TRUE
+		`).Scan(&syncCount)
+		stats["active_workflows"] = syncCount
+	} else {
+		stats["active_workflows"] = activeWorkflows
 	}
-	stats["active_workflows"] = activeWorkflows
 
 	return stats, nil
 }

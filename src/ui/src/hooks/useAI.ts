@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
-import { apiClient } from '../api/client';
+import { apiClient, type AIResourceStats } from '../api/client';
+
+export type { AIResourceStats };
 
 // Types matching the backend API
 export interface Event {
@@ -87,9 +89,20 @@ export function useActionSuggestions() {
   return { suggestActions, loading, error };
 }
 
+export interface AIModelsMeta {
+  local_model: string;
+  embedding_model: string;
+  loaded_model_ids: string[];
+}
+
 // Hook for AI models management
 export function useAIModels() {
   const [models, setModels] = useState<Model[]>([]);
+  const [meta, setMeta] = useState<AIModelsMeta>({
+    local_model: '',
+    embedding_model: '',
+    loaded_model_ids: [],
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,6 +113,11 @@ export function useAIModels() {
       
       const response = await apiClient.getAIModels();
       setModels(response.models || []);
+      setMeta({
+        local_model: response.local_model ?? '',
+        embedding_model: response.embedding_model ?? '',
+        loaded_model_ids: response.loaded_model_ids ?? [],
+      });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to load models';
       setError(errorMessage);
@@ -125,11 +143,52 @@ export function useAIModels() {
     }
   };
 
+  const deleteModel = async (modelId: string): Promise<void> => {
+    try {
+      setLoading(true);
+      setError(null);
+      await apiClient.deleteAIModel(modelId);
+      await loadModels();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to delete model';
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadModels();
   }, []);
 
-  return { models, loading, error, loadModels, pullModel };
+  return { models, meta, loading, error, loadModels, pullModel, deleteModel };
+}
+
+/** App + Ollama disk/RAM snapshot (GET /api/v1/ai/resources). */
+export function useAIResources() {
+  const [stats, setStats] = useState<AIResourceStats | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await apiClient.getAIResources();
+      setStats(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load resource stats');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  return { stats, loading, error, refresh };
 }
 
 // Hook for AI configuration

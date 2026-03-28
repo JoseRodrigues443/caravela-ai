@@ -51,11 +51,11 @@ func NewServer(repo *database.Repository, store database.DataStore, addr string)
 	handler := NewHandler(repo, store, sched)
 	handler.SetWebSocketHub(wsHub)
 	sched.SetFetchSuccessHook(func(ctx context.Context, result scheduler.FetchResult) {
-		_ = ctx
 		if handler.rag != nil {
 			handler.rag.ScheduleAfterFetch()
 			log.Printf("RAG analysis scheduled after fetch (service %d, %s)", result.ServiceID, result.IntegrationType)
 		}
+		handler.OnFetchSuccessTriggerWorkflows(ctx, result)
 	})
 	mux := http.NewServeMux()
 
@@ -112,9 +112,12 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/v1/ai/suggest-actions", s.handler.aiHandler.SuggestActions)
 	s.mux.HandleFunc("POST /api/v1/ai/suggest-actions/batch", s.handler.aiHandler.BatchSuggestActions)
 	s.mux.HandleFunc("POST /api/v1/ai/complete", s.handler.aiHandler.Complete)
+	s.mux.HandleFunc("GET /api/v1/ai/models/recommended-pulls", s.handler.aiHandler.GetRecommendedPulls)
+	s.mux.HandleFunc("GET /api/v1/ai/resources", s.handler.aiHandler.GetResourceStats)
 	s.mux.HandleFunc("GET /api/v1/ai/models", s.handler.aiHandler.GetModels)
 	s.mux.HandleFunc("GET /api/v1/ai/health", s.handler.aiHandler.HealthCheck)
 	s.mux.HandleFunc("POST /api/v1/ai/models/pull", s.handler.aiHandler.PullModel)
+	s.mux.HandleFunc("POST /api/v1/ai/models/delete", s.handler.aiHandler.DeleteAIModel)
 	s.mux.HandleFunc("PUT /api/v1/ai/settings", s.handler.aiHandler.UpdateSettings)
 	s.mux.HandleFunc("GET /api/v1/ai/settings", s.handler.aiHandler.GetSettings)
 	s.mux.HandleFunc("GET /api/v1/ai/suggestions", s.handler.ListAISuggestionsV1)
@@ -140,6 +143,14 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("POST /api/services/{id}/fetch", s.handler.TriggerFetch)
 	s.mux.HandleFunc("GET /api/services/{id}/actions", s.handler.GetServiceActions)
 	s.mux.HandleFunc("POST /api/services/{id}/actions", s.handler.ExecuteServiceAction)
+
+	// Agent workflows (AI plans + integration actions)
+	s.mux.HandleFunc("GET /api/workflows", s.handler.ListWorkflows)
+	s.mux.HandleFunc("POST /api/workflows", s.handler.CreateWorkflow)
+	s.mux.HandleFunc("GET /api/workflows/{id}", s.handler.GetWorkflow)
+	s.mux.HandleFunc("PUT /api/workflows/{id}", s.handler.UpdateWorkflow)
+	s.mux.HandleFunc("DELETE /api/workflows/{id}", s.handler.DeleteWorkflow)
+	s.mux.HandleFunc("POST /api/workflows/{id}/run", s.handler.RunWorkflow)
 
 	// Dev Mode endpoints
 	s.mux.HandleFunc("GET /api/dev/logs", s.handler.GetDevLogs)

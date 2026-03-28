@@ -64,7 +64,8 @@ func (s *Service) RunPipeline(ctx context.Context) error {
 	return nil
 }
 
-const defaultAfterFetchDebounce = 3 * time.Second
+// Slight delay after fetch so SQLite writers finish before RAG reads/writes.
+const defaultAfterFetchDebounce = 5 * time.Second
 
 // ScheduleAfterFetch queues a debounced RunPipeline after integration data was synced.
 // Multiple fetches in a short window collapse to a single analysis run.

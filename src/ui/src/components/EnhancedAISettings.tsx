@@ -1,14 +1,49 @@
-import React, { useState } from 'react';
-import { useAIConfig, useAIHealth, useAIModels, AIConfig } from '../hooks/useAI';
+import React, { useState, useEffect } from 'react';
+import { useAIConfig, useAIHealth, useAIModels, useAIResources, AIConfig } from '../hooks/useAI';
+import { apiClient } from '../api/client';
+import { formatBytes } from '../lib/formatBytes';
+import { ollamaNameMatches, rowIsInLoadedSet, rowIsProtected } from '../lib/ollamaModelMatch';
+import { AIResourcePanel } from './AIResourcePanel';
 import { icons } from '../icons';
 
 export const EnhancedAISettings: React.FC = () => {
   const { config, loading, error, saving, updateConfig } = useAIConfig();
   const { health, checkHealth } = useAIHealth();
-  const { models, pullModel, loading: modelsLoading } = useAIModels();
+  const {
+    models,
+    meta: modelsMeta,
+    pullModel,
+    deleteModel,
+    loading: modelsLoading,
+    loadModels,
+  } = useAIModels();
+  const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
+  const {
+    stats: resourceStats,
+    loading: resourcesLoading,
+    error: resourcesError,
+    refresh: refreshResources,
+  } = useAIResources();
   
   const [showModelDownload, setShowModelDownload] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
+  const [pullSuggestions, setPullSuggestions] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!showModelDownload) return;
+    let cancelled = false;
+    apiClient
+      .getRecommendedPullTags()
+      .then((r) => {
+        if (!cancelled) setPullSuggestions(r.tags || []);
+      })
+      .catch(() => {
+        if (!cancelled) setPullSuggestions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showModelDownload]);
 
   if (loading) {
     return (
@@ -70,6 +105,7 @@ export const EnhancedAISettings: React.FC = () => {
     
     try {
       await pullModel(selectedModel);
+      await refreshResources();
       setShowModelDownload(false);
       setSelectedModel('');
     } catch (err) {
@@ -97,12 +133,6 @@ export const EnhancedAISettings: React.FC = () => {
       default:
         return icons.AlertCircle;
     }
-  };
-
-  const formatModelSize = (size: number) => {
-    if (size === 0) return 'Cloud model';
-    const gb = size / (1024 * 1024 * 1024);
-    return `${gb.toFixed(1)} GB`;
   };
 
   return (
@@ -196,44 +226,123 @@ export const EnhancedAISettings: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => setShowModelDownload(true)}
-              disabled={saving}
-              className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 disabled:opacity-50"
-            >
-              Download Model
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void loadModels();
+                  void refreshResources();
+                }}
+                disabled={saving || modelsLoading}
+                className="px-4 py-2 border border-border rounded-md hover:bg-muted/50 disabled:opacity-50"
+              >
+                {modelsLoading ? 'Refreshing…' : 'Refresh list'}
+              </button>
+              <button
+                onClick={() => setShowModelDownload(true)}
+                disabled={saving}
+                className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 disabled:opacity-50"
+              >
+                Download Model
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2">
             {models
               .filter(model => model.provider === 'ollama')
-              .map((model) => (
-                <button
-                  key={model.id}
-                  onClick={() => handleModelChange(model.id)}
-                  disabled={saving}
-                  className={`w-full p-3 rounded-lg border text-left transition-colors ${
-                    config.local_model === model.id
-                      ? 'border-primary bg-primary/10'
-                      : 'border-border hover:bg-muted/50'
-                  } ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="font-medium">{model.name}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {formatModelSize(model.size)} • {model.available ? 'Available' : 'Not downloaded'}
+              .map((model) => {
+                const selected = ollamaNameMatches(config.local_model, model.id);
+                const isEmbed = ollamaNameMatches(modelsMeta.embedding_model, model.id);
+                const inRAM = rowIsInLoadedSet(model.id, modelsMeta.loaded_model_ids);
+                const protectedRow = rowIsProtected(model.id, modelsMeta.local_model, modelsMeta.embedding_model);
+                return (
+                  <div
+                    key={model.id}
+                    className={`flex gap-2 rounded-lg border transition-colors ${
+                      selected
+                        ? 'border-primary bg-primary/10'
+                        : 'border-border hover:bg-muted/50'
+                    } ${saving ? 'opacity-50' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleModelChange(model.id)}
+                      disabled={saving}
+                      className="flex-1 min-w-0 p-3 text-left"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{model.name}</div>
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {selected && (
+                              <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-primary/20 text-primary">Chat</span>
+                            )}
+                            {isEmbed && (
+                              <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-muted border border-border">Embeddings</span>
+                            )}
+                            {inRAM && (
+                              <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400">In RAM</span>
+                            )}
+                          </div>
+                          <div className="text-sm text-muted-foreground mt-1">
+                            <span className="font-medium text-foreground tabular-nums">
+                              {model.size > 0 ? formatBytes(model.size) : '—'}
+                            </span>
+                            <span className="text-xs"> on disk</span>
+                            {' · '}
+                            {model.available ? 'Available' : 'Not downloaded'}
+                          </div>
+                        </div>
+                        {selected && (
+                          <svg viewBox={icons.CheckCircle.viewBox} fill="currentColor" className="h-5 w-5 shrink-0 text-primary">
+                            <path d={icons.CheckCircle.path} />
+                          </svg>
+                        )}
                       </div>
-                    </div>
-                    {config.local_model === model.id && (
-                      <svg viewBox={icons.CheckCircle.viewBox} fill="currentColor" className="h-5 w-5 text-primary">
-                        <path d={icons.CheckCircle.path} />
-                      </svg>
+                    </button>
+                    {!protectedRow ? (
+                      <button
+                        type="button"
+                        title="Remove from disk"
+                        disabled={saving || modelsLoading || deletingModelId === model.id}
+                        className="shrink-0 px-3 rounded-r-lg border-l border-border text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        onClick={async (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!window.confirm(`Remove “${model.id}” from disk? This cannot be undone.`)) return;
+                          setDeletingModelId(model.id);
+                          try {
+                            await deleteModel(model.id);
+                            await refreshResources();
+                          } catch {
+                            /* error on hook */
+                          } finally {
+                            setDeletingModelId(null);
+                          }
+                        }}
+                      >
+                        <svg viewBox={icons.Trash2.viewBox} fill="currentColor" className="h-4 w-4 mx-auto">
+                          <path d={icons.Trash2.path} />
+                        </svg>
+                      </button>
+                    ) : (
+                      <div className="shrink-0 px-2 flex items-center text-[0.65rem] text-muted-foreground border-l border-border">
+                        In use
+                      </div>
                     )}
                   </div>
-                </button>
-              ))}
+                );
+              })}
+          </div>
+
+          <div className="mt-6">
+            <AIResourcePanel
+              stats={resourceStats}
+              loading={resourcesLoading}
+              error={resourcesError}
+              onRefresh={refreshResources}
+            />
           </div>
         </div>
       )}
@@ -286,17 +395,25 @@ export const EnhancedAISettings: React.FC = () => {
             
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-2">Select Model</label>
-                <select
+                <label className="block text-sm font-medium mb-2" htmlFor="pull-model-input">
+                  Model tag
+                </label>
+                <input
+                  id="pull-model-input"
+                  list="caravela-pull-suggestions"
                   value={selectedModel}
-                  onChange={(e) => setSelectedModel(e.target.value)}
-                  className="w-full p-3 border border-border rounded-md bg-background"
-                >
-                  <option value="">Choose a model...</option>
-                  <option value="llama3.2:3b">Llama 3.2 3B (~2GB)</option>
-                  <option value="phi3.5:3.8b">Phi-3.5 Mini (~2.2GB)</option>
-                  <option value="gemma2:2b">Gemma 2 2B (~1.6GB)</option>
-                </select>
+                  onChange={(e) => setSelectedModel(e.target.value.trim())}
+                  placeholder="e.g. llama3.2:3b"
+                  className="w-full p-3 border border-border rounded-md bg-background font-mono text-sm"
+                />
+                <datalist id="caravela-pull-suggestions">
+                  {pullSuggestions.map((tag) => (
+                    <option key={tag} value={tag} />
+                  ))}
+                </datalist>
+                <p className="text-xs text-muted-foreground mt-2">
+                  Suggestions from the server; you can type any Ollama library tag.
+                </p>
               </div>
               
               <div className="flex justify-end space-x-3">

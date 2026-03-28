@@ -1,6 +1,69 @@
-import React, { useState } from 'react';
+import React, { useState, type ReactNode } from 'react';
+import { useAIModels, useAIResources } from '../hooks/useAI';
 import { useAISettings } from '../hooks/useAISettings';
+import { formatBytes } from '../lib/formatBytes';
+import { ollamaNameMatches, rowIsInLoadedSet, rowIsProtected } from '../lib/ollamaModelMatch';
+import { AIResourcePanel } from './AIResourcePanel';
 import { icons } from '../icons';
+
+type CollapsibleSettingsSectionProps = {
+  title: string;
+  subtitle?: ReactNode;
+  iconName: keyof typeof icons;
+  defaultOpen?: boolean;
+  headerRight?: ReactNode;
+  children: ReactNode;
+};
+
+function CollapsibleSettingsSection({
+  title,
+  subtitle,
+  iconName,
+  defaultOpen = true,
+  headerRight,
+  children,
+}: CollapsibleSettingsSectionProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const icon = icons[iconName];
+  return (
+    <div className="glass rounded-lg overflow-hidden">
+      <div className="flex items-stretch">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="flex flex-1 items-start gap-2 min-w-0 p-6 text-left hover:bg-muted/15 transition-colors"
+          aria-expanded={open}
+        >
+          <svg
+            viewBox={icons.ChevronDown.viewBox}
+            fill="currentColor"
+            className={`h-5 w-5 text-muted-foreground shrink-0 mt-1 transition-transform duration-200 ${
+              open ? 'rotate-180' : ''
+            }`}
+            aria-hidden
+          >
+            <path d={icons.ChevronDown.path} />
+          </svg>
+          <svg viewBox={icon.viewBox} fill="currentColor" className="h-6 w-6 text-primary shrink-0 mt-0.5">
+            <path d={icon.path} />
+          </svg>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-semibold leading-tight">{title}</h3>
+            {subtitle != null && subtitle !== '' && (
+              <div className="text-muted-foreground text-sm mt-1">{subtitle}</div>
+            )}
+          </div>
+        </button>
+        {headerRight != null && (
+          <div className="flex items-center gap-2 shrink-0 pr-6 py-6 self-start">{headerRight}</div>
+        )}
+      </div>
+      {open && (
+        <div className="px-6 pb-6 pt-0 border-t border-border/40 space-y-4">{children}</div>
+      )}
+    </div>
+  );
+}
 
 export const AISettings: React.FC = () => {
   const {
@@ -14,6 +77,21 @@ export const AISettings: React.FC = () => {
     clearBlacklist,
     availableIntegrationTypes,
   } = useAISettings();
+  const {
+    models,
+    meta: modelsMeta,
+    loading: modelsLoading,
+    error: modelsError,
+    loadModels,
+    deleteModel,
+  } = useAIModels();
+  const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
+  const {
+    stats: resourceStats,
+    loading: resourcesLoading,
+    error: resourcesError,
+    refresh: refreshResources,
+  } = useAIResources();
 
   const [showAddIntegration, setShowAddIntegration] = useState(false);
   const [selectedIntegration, setSelectedIntegration] = useState('');
@@ -82,45 +160,42 @@ export const AISettings: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
+    <div className="space-y-4">
       {saving && (
-        <div className="flex items-center justify-end text-muted-foreground mb-6">
+        <div className="flex items-center justify-end text-muted-foreground">
           <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary mr-2"></div>
           <span className="text-sm">Saving...</span>
         </div>
       )}
 
-      {/* AI Enable/Disable Toggle */}
-      <div className="glass rounded-lg p-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center">
-            <svg viewBox={icons.Brain.viewBox} fill="currentColor" className="h-6 w-6 text-primary mr-3">
-              <path d={icons.Brain.path} />
-            </svg>
-            <div>
-              <h3 className="text-lg font-semibold">AI Features</h3>
-              <p className="text-muted-foreground text-sm">
-                Enable or disable AI processing across all integrations
-              </p>
-            </div>
-          </div>
+      <CollapsibleSettingsSection
+        title="AI Features"
+        subtitle="Enable or disable AI processing across all integrations"
+        iconName="Brain"
+        defaultOpen
+        headerRight={
           <button
-            onClick={toggleAllowAI}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void toggleAllowAI();
+            }}
             disabled={saving}
-            className={`w-11 h-6 rounded-full relative transition-colors ${
+            className={`w-11 h-6 rounded-full relative transition-colors shrink-0 ${
               settings.allow_ai ? 'bg-caravela-teal' : 'bg-muted'
             } ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
-            <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
-              settings.allow_ai ? 'right-1' : 'left-1'
-            }`}></div>
+            <span
+              className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                settings.allow_ai ? 'right-1' : 'left-1'
+              }`}
+            />
           </button>
-        </div>
-        
-        <div className="mt-4 p-3 rounded-md bg-muted/50">
+        }
+      >
+        <div className="p-3 rounded-md bg-muted/50">
           <div className="flex items-center">
-            <svg viewBox={icons.Info.viewBox} fill="currentColor" className="h-4 w-4 text-muted-foreground mr-2">
+            <svg viewBox={icons.Info.viewBox} fill="currentColor" className="h-4 w-4 text-muted-foreground mr-2 shrink-0">
               <path d={icons.Info.path} />
             </svg>
             <span className="text-sm text-muted-foreground">
@@ -130,33 +205,175 @@ export const AISettings: React.FC = () => {
             </span>
           </div>
         </div>
-      </div>
+      </CollapsibleSettingsSection>
 
-      {/* Integration Blacklist */}
-      <div className="glass rounded-lg p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center">
-            <svg viewBox={icons.Shield.viewBox} fill="currentColor" className="h-6 w-6 text-accent mr-3">
-              <path d={icons.Shield.path} />
-            </svg>
-            <div>
-              <h3 className="text-lg font-semibold">Integration Blacklist</h3>
-              <p className="text-muted-foreground text-sm">
-                Exclude specific integrations from AI processing
-              </p>
-            </div>
-          </div>
-          {settings.blacklist.length > 0 && (
+      <CollapsibleSettingsSection
+        title="Local models installed"
+        subtitle={
+          <>
+            <strong className="font-medium text-foreground/90">Chat</strong> and{' '}
+            <strong className="font-medium text-foreground/90">Embeddings</strong> show models selected in AI
+            configuration. <strong className="font-medium text-foreground/90">In RAM</strong> means Ollama has the model
+            loaded right now. You can remove other models to free disk space.
+          </>
+        }
+        iconName="Cpu"
+        defaultOpen={false}
+        headerRight={
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void loadModels();
+              void refreshResources();
+            }}
+            disabled={modelsLoading}
+            className="px-3 py-1 text-sm border border-border rounded-md hover:bg-muted/50 disabled:opacity-50"
+          >
+            {modelsLoading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        }
+      >
+        {modelsError && (
+          <p className="text-sm text-destructive">{modelsError}</p>
+        )}
+        {!modelsError && models.filter((m) => m.provider === 'ollama').length === 0 && !modelsLoading && (
+          <p className="text-sm text-muted-foreground">
+            No Ollama models found. Start Ollama and pull models (e.g. <code className="text-xs">make ollama-start</code>).
+          </p>
+        )}
+        <ul className="space-y-2">
+          {models
+            .filter((m) => m.provider === 'ollama')
+            .map((m) => {
+              const disk = typeof m.size === 'number' ? m.size : 0;
+              const isChat = ollamaNameMatches(modelsMeta.local_model, m.id);
+              const isEmbed = ollamaNameMatches(modelsMeta.embedding_model, m.id);
+              const inRAM = rowIsInLoadedSet(m.id, modelsMeta.loaded_model_ids);
+              const protectedRow = rowIsProtected(m.id, modelsMeta.local_model, modelsMeta.embedding_model);
+              return (
+                <li
+                  key={m.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md border border-border bg-muted/20"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium font-mono text-sm truncate">{m.id}</div>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {isChat && (
+                        <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-primary/15 text-primary border border-primary/30">
+                          Chat
+                        </span>
+                      )}
+                      {isEmbed && (
+                        <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-accent/15 text-accent-foreground border border-border">
+                          Embeddings
+                        </span>
+                      )}
+                      {inRAM && (
+                        <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                          In RAM
+                        </span>
+                      )}
+                      {!isChat && !isEmbed && !inRAM && (
+                        <span className="text-[0.65rem] text-muted-foreground">Unused by app config</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right">
+                      <div className="text-sm font-semibold tabular-nums">
+                        {disk > 0 ? formatBytes(disk) : '—'}
+                      </div>
+                      <div className="text-[0.65rem] uppercase tracking-wide text-muted-foreground">on disk</div>
+                    </div>
+                    {!protectedRow ? (
+                      <button
+                        type="button"
+                        title="Remove model from disk"
+                        disabled={modelsLoading || deletingModelId === m.id}
+                        className="p-2 rounded-md border border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              `Remove “${m.id}” from disk? This cannot be undone.`
+                            )
+                          ) {
+                            return;
+                          }
+                          setDeletingModelId(m.id);
+                          try {
+                            await deleteModel(m.id);
+                            await refreshResources();
+                          } catch {
+                            /* useAIModels sets error */
+                          } finally {
+                            setDeletingModelId(null);
+                          }
+                        }}
+                      >
+                        <svg viewBox={icons.Trash2.viewBox} fill="currentColor" className="h-4 w-4">
+                          <path d={icons.Trash2.path} />
+                        </svg>
+                      </button>
+                    ) : (
+                      <span className="text-[0.65rem] text-muted-foreground w-[4.5rem] text-right">In use</span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+        </ul>
+      </CollapsibleSettingsSection>
+
+      <CollapsibleSettingsSection
+        title="Memory & disk impact"
+        subtitle="Caravela backend (Go runtime) vs Ollama models on disk and loaded in RAM"
+        iconName="Activity"
+        defaultOpen={false}
+        headerRight={
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void refreshResources();
+            }}
+            disabled={resourcesLoading}
+            className="px-3 py-1 text-sm border border-border rounded-md hover:bg-muted/50 disabled:opacity-50"
+          >
+            {resourcesLoading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        }
+      >
+        <AIResourcePanel
+          embedded
+          stats={resourceStats}
+          loading={resourcesLoading}
+          error={resourcesError}
+          onRefresh={refreshResources}
+        />
+      </CollapsibleSettingsSection>
+
+      <CollapsibleSettingsSection
+        title="Integration Blacklist"
+        subtitle="Exclude specific integrations from AI processing"
+        iconName="Shield"
+        defaultOpen={false}
+        headerRight={
+          settings.blacklist.length > 0 ? (
             <button
-              onClick={handleClearBlacklist}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleClearBlacklist();
+              }}
               disabled={saving}
               className="text-sm text-destructive hover:text-destructive/80 disabled:opacity-50"
             >
               Clear All
             </button>
-          )}
-        </div>
-
+          ) : null
+        }
+      >
         {/* Current Blacklist */}
         {settings.blacklist.length > 0 ? (
           <div className="space-y-2 mb-4">
@@ -242,20 +459,18 @@ export const AISettings: React.FC = () => {
             )}
           </div>
         )}
-      </div>
+      </CollapsibleSettingsSection>
 
-      {/* Settings Info */}
-      <div className="glass rounded-lg p-4">
-        <div className="flex items-start">
-          <svg viewBox={icons.Clock.viewBox} fill="currentColor" className="h-5 w-5 text-muted-foreground mr-3 mt-0.5">
-            <path d={icons.Clock.path} />
-          </svg>
-          <div className="text-sm text-muted-foreground">
-            <p className="font-medium mb-1">Last Updated</p>
-            <p>{new Date(settings.updated_at).toLocaleString()}</p>
-          </div>
-        </div>
-      </div>
+      <CollapsibleSettingsSection
+        title="Last updated"
+        subtitle="When these AI settings were last saved"
+        iconName="Clock"
+        defaultOpen={false}
+      >
+        <p className="text-sm text-muted-foreground">
+          {new Date(settings.updated_at).toLocaleString()}
+        </p>
+      </CollapsibleSettingsSection>
     </div>
   );
 };

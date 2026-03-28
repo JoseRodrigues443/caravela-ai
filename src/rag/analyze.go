@@ -86,8 +86,8 @@ func runAnalysis(ctx context.Context, db *sql.DB, emb Embedder, embedModel strin
 
 	system := `You are an engineering assistant. Given retrieved context chunks from the user's integrations, produce 0 to 5 concise insight cards.
 Return STRICT JSON only, no markdown, matching this schema:
-{"suggestions":[{"title":"short title","summary":"2-4 sentences","severity":"low|medium|high","category":"review|triage|follow-up|other","evidence_chunk_ids":[numeric ids from context],"entity_refs":[{"table":"notifications|messages|issues|pull_requests|comments","id":"entity uuid"}]}]}
-Use only chunk ids that appear in the context. entity_refs should match tables/entities from the chunk metadata when possible.`
+{"suggestions":[{"title":"short title","summary":"2-4 sentences naming specific PR/MR/issue numbers when they appear in the chunks (e.g. #42)","severity":"low|medium|high","category":"review|triage|follow-up|other","evidence_chunk_ids":[numeric ids from context],"entity_refs":[{"table":"notifications|messages|issues|pull_requests|comments","id":"entity uuid"}]}]}
+Use only chunk ids that appear in the context. entity_refs must list each pull request or issue the insight is about — use table "pull_requests" or "issues" and the entity id from the chunk header lines (table=... entity=...). Include every distinct PR/MR or issue referenced, not just one.`
 
 	user := "Context chunks:\n" + ctxBuilder.String()
 
@@ -122,16 +122,19 @@ Use only chunk ids that appear in the context. entity_refs should match tables/e
 		if len(refs) == 0 {
 			refs = inferRefsFromEvidence(topIDs, evidence)
 		}
-		dedup := dedupKey(refs)
+		title := strings.TrimSpace(ls.Title)
+		dedup := suggestionDedupKey(title, refs)
+		svcTags := serviceTagsFromEvidence(topIDs, evidence)
 		sug := &Suggestion{
 			ID:               newSuggestionID(),
-			Title:            strings.TrimSpace(ls.Title),
+			Title:            title,
 			Summary:          strings.TrimSpace(ls.Summary),
 			Severity:         ls.Severity,
 			Category:         ls.Category,
 			EvidenceChunkIDs: evidence,
 			EntityRefs:       refs,
 			State:            "active",
+			Tags:             svcTags,
 			DedupKey:         dedup,
 			CreatedAt:        time.Now().UTC(),
 		}
@@ -180,11 +183,80 @@ func inferRefsFromEvidence(topIDs map[int64]chunkRecord, evidence []int64) []Ent
 	return refs
 }
 
-func dedupKey(refs []EntityRef) string {
-	if len(refs) == 0 {
+// suggestionDedupKey merges recurring insights: same normalized title updates one row.
+// Falls back to the first entity ref when the title normalizes to empty.
+func suggestionDedupKey(title string, refs []EntityRef) string {
+	key := normalizeInsightTitleKey(title)
+	if key != "" {
+		return "title:" + key
+	}
+	if len(refs) > 0 {
+		return "entity:" + refs[0].Table + ":" + refs[0].ID
+	}
+	return ""
+}
+
+func serviceTagsFromEvidence(topIDs map[int64]chunkRecord, evidence []int64) []string {
+	seen := make(map[string]struct{})
+	var tags []string
+	for _, id := range evidence {
+		c, ok := topIDs[id]
+		if !ok {
+			continue
+		}
+		var meta map[string]string
+		_ = json.Unmarshal([]byte(c.MetadataJSON), &meta)
+		src := strings.TrimSpace(meta["source"])
+		if src == "" {
+			continue
+		}
+		lk := strings.ToLower(src)
+		if _, ok := seen[lk]; ok {
+			continue
+		}
+		seen[lk] = struct{}{}
+		tags = append(tags, "svc:"+formatServiceLabel(src))
+	}
+	return tags
+}
+
+func formatServiceLabel(source string) string {
+	s := strings.TrimSpace(source)
+	if s == "" {
 		return ""
 	}
-	return refs[0].Table + ":" + refs[0].ID
+	low := strings.ToLower(s)
+	switch low {
+	case "github":
+		return "GitHub"
+	case "gitlab":
+		return "GitLab"
+	case "slack":
+		return "Slack"
+	case "jira":
+		return "Jira"
+	case "caravela":
+		return "Caravela"
+	}
+	words := strings.Fields(s)
+	for i, w := range words {
+		if w == "" {
+			continue
+		}
+		words[i] = strings.ToUpper(w[:1]) + strings.ToLower(w[1:])
+	}
+	return strings.Join(words, " ")
+}
+
+func stripOldServiceTags(tags []string) []string {
+	var kept []string
+	for _, t := range tags {
+		if strings.HasPrefix(t, "svc:") {
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return kept
 }
 
 func extractJSONEnvelope(s string) (llmEnvelope, error) {
