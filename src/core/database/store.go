@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -318,6 +319,12 @@ func (s *Store) StoreWorkItem(item *integrations.GenericWorkItem) error {
 		authorID.Valid = true
 	}
 
+	var parentID sql.NullString
+	if strings.TrimSpace(item.ParentID) != "" {
+		parentID.String = strings.TrimSpace(item.ParentID)
+		parentID.Valid = true
+	}
+
 	_, err = s.db.Exec(query,
 		item.ID,
 		item.Type,
@@ -327,7 +334,7 @@ func (s *Store) StoreWorkItem(item *integrations.GenericWorkItem) error {
 		item.Priority,
 		authorID,
 		item.Source,
-		item.ParentID,
+		parentID,
 		item.URL,
 		dueDate,
 		metadata,

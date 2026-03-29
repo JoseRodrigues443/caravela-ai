@@ -222,6 +222,12 @@ export interface AISuggestion {
   error?: string;
 }
 
+/** POST /api/v1/ai/rag/chat */
+export interface RAGChatResponse {
+  answer: string;
+  evidence_chunk_ids?: number[];
+}
+
 export interface AISettings {
   id: number;
   allow_ai: boolean;
@@ -696,6 +702,13 @@ class APIClient {
     return this.request('/api/v1/ai/complete', {
       method: 'POST',
       body: JSON.stringify(request),
+    });
+  }
+
+  async ragChat(message: string): Promise<RAGChatResponse> {
+    return this.request<RAGChatResponse>('/api/v1/ai/rag/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message }),
     });
   }
 

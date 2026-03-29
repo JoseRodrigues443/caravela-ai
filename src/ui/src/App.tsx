@@ -8,6 +8,7 @@ import { IntegrationsList } from './components/IntegrationsList';
 import { AISettings } from './components/AISettings';
 import { DevMode } from './components/DevMode';
 import { WorkflowsPanel } from './components/WorkflowsPanel';
+import { ChatPanel } from './components/ChatPanel';
 import { NotificationProvider, useNotifications } from './context/NotificationContext';
 import { getAppMode } from './config';
 
@@ -267,6 +268,20 @@ function AppContent() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('chat')}
+          className={`px-4 py-3 text-sm font-medium flex items-center space-x-2 transition-all ${
+            activeTab === 'chat'
+              ? 'text-caravela-teal border-b-2 border-caravela-teal'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <svg viewBox={icons.MessageCircle.viewBox} fill="currentColor" className="w-4 h-4">
+            <path d={icons.MessageCircle.path} />
+          </svg>
+          <span>Chat</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('settings')}
           title="Settings"
           aria-label="Settings"
@@ -296,7 +311,11 @@ function AppContent() {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto">
+      <div
+        className={`flex-1 min-h-0 flex flex-col ${
+          activeTab === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'
+        }`}
+      >
         {activeTab === 'home' && (
           <div className="p-4 space-y-4">
             <div className="glass border-caravela-teal/30 rounded-lg p-4">
@@ -460,6 +479,12 @@ function AppContent() {
             >
               <span className="text-sm">+ Add Integration</span>
             </button>
+          </div>
+        )}
+
+        {activeTab === 'chat' && (
+          <div className="h-full min-h-0 flex flex-col">
+            <ChatPanel />
           </div>
         )}
 

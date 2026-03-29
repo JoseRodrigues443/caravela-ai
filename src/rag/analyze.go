@@ -65,11 +65,27 @@ func runAnalysis(ctx context.Context, db *sql.DB, emb Embedder, embedModel strin
 		score float64
 	}
 	scores := make([]scored, 0, len(chunks))
+	var skippedDimMismatch int
 	for _, c := range chunks {
 		if len(c.Embedding) == 0 {
 			continue
 		}
-		scores = append(scores, scored{c, cosineSimilarity(qvec, c.Embedding)})
+		if len(qvec) != len(c.Embedding) {
+			skippedDimMismatch++
+			continue
+		}
+		s, ok := ScoreRAG(qvec, c.Embedding)
+		if !ok {
+			continue
+		}
+		scores = append(scores, scored{c, s})
+	}
+	if len(scores) == 0 {
+		if skippedDimMismatch > 0 {
+			log.Printf("rag analyze: no chunks with embeddings matching query dimensions (%d); skipped %d chunks (model mismatch?)", len(qvec), skippedDimMismatch)
+		}
+		log.Printf("rag analyze: no scored chunks; skipping generation")
+		return nil
 	}
 	sort.Slice(scores, func(i, j int) bool { return scores[i].score > scores[j].score })
 	topN := 20

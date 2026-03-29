@@ -122,6 +122,7 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("GET /api/v1/ai/settings", s.handler.aiHandler.GetSettings)
 	s.mux.HandleFunc("GET /api/v1/ai/suggestions", s.handler.ListAISuggestionsV1)
 	s.mux.HandleFunc("PATCH /api/v1/ai/suggestions/{id}", s.handler.PatchAISuggestionV1)
+	s.mux.HandleFunc("POST /api/v1/ai/rag/chat", s.handler.PostRAGChat)
 
 	// Integration management endpoints
 	s.mux.HandleFunc("GET /api/integrations/schemas", s.handler.GetIntegrationSchemas)

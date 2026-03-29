@@ -738,6 +738,41 @@ func (h *Handler) PatchAISuggestionV1(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// PostRAGChat handles POST /api/v1/ai/rag/chat — answer a question using retrieved integration chunks + LLM.
+func (h *Handler) PostRAGChat(w http.ResponseWriter, r *http.Request) {
+	if !h.aiHandler.checkAIEnabled(w, r) {
+		return
+	}
+	if h.rag == nil {
+		respondError(w, http.StatusServiceUnavailable, "RAG service unavailable")
+		return
+	}
+	var body struct {
+		Message string `json:"message"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		respondError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	msg := strings.TrimSpace(body.Message)
+	if msg == "" {
+		respondError(w, http.StatusBadRequest, "message is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	res, err := h.rag.ChatAnswer(ctx, msg)
+	if err != nil {
+		if err.Error() == "empty question" {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	respondJSON(w, http.StatusOK, res)
+}
+
 // GetIntegrationSchemas handles GET /api/integrations/schemas
 // @Summary Get available integration schemas
 // @Description Get the configuration schemas for all available integrations
