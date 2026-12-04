@@ -4,6 +4,9 @@
 
 Caravela AI is a unified data aggregation platform that collects and normalizes data from multiple workplace tools (GitHub, Jira, Slack, etc.) into a single API and dashboard.
 
+> [!NOTE]
+> This project is open source and ready to be used, modified, and distributed freely under the [MIT License](LICENSE).
+
 ## Quick Start
 
 ### 1. Install Dependencies and Build
@@ -307,4 +310,4 @@ git commit --no-verify
 
 ## License
 
-See [LICENSE](LICENSE) file for details.
+This project is open source and ready to be used, modified, and distributed freely under the [MIT License](LICENSE).
